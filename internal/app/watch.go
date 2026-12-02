@@ -16,6 +16,24 @@ import (
 
 // Watch uploads new images as they appear until Ctrl+C.
 func Watch(cfg config.Config) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := WatchEventLoop(ctx, func() config.Config { return cfg }, func(msg string) {
+		if msg != "" {
+			fmt.Println(msg)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println("stopped")
+	return nil
+}
+
+// WatchEventLoop drives the filesystem watch loop until ctx is cancelled.
+// Status lines (""-empty lines skipped) are delivered to onStatus.
+func WatchEventLoop(ctx context.Context, getConfig func() config.Config, onStatus func(string)) error {
+	cfg := getConfig()
 	w, err := fswatcher.New(
 		fswatcher.WithPath(cfg.Source,
 			fswatcher.WithEventMask(fswatcher.EventCreate),
@@ -27,25 +45,21 @@ func Watch(cfg config.Config) error {
 	}
 	defer w.Close()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 	result := make(chan error, 1)
 	go func() { result <- w.Watch(ctx) }()
 
-	fmt.Printf("watching %s for new images (Ctrl+C to stop)\n", cfg.Source)
-	client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
+	onStatus(fmt.Sprintf("watching %s for new images", cfg.Source))
 
 	for event := range w.Events() {
-		handleWatchEvent(client, cfg, event.Path)
+		handleWatchEvent(getConfig(), event.Path, onStatus)
 	}
 	if err := <-result; err != nil {
 		return err
 	}
-	fmt.Println("stopped")
 	return nil
 }
 
-func handleWatchEvent(client *immich.Client, cfg config.Config, path string) {
+func handleWatchEvent(cfg config.Config, path string, onStatus func(string)) {
 	if !images.IsImage(path) {
 		return
 	}
@@ -55,27 +69,28 @@ func handleWatchEvent(client *immich.Client, cfg config.Config, path string) {
 	}
 	sum, err := images.SHA1File(path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: skipped %s: %v\n", path, err)
+		onStatus(fmt.Sprintf("warning: skipped %s: %v", path, err))
 		return
 	}
 	file := images.ImageFile{Path: path, Size: info.Size(), Mtime: info.ModTime(), Checksum: sum}
 
 	if cfg.DryRun {
-		fmt.Printf("  would upload: %s\n", path)
+		onStatus(fmt.Sprintf("  would upload: %s", path))
 		return
 	}
 
+	client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
 	duplicates, err := client.BulkUploadCheck([]images.ImageFile{file})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: duplicate check: %v\n", err)
+		onStatus(fmt.Sprintf("error: duplicate check: %v", err))
 		return
 	}
 	if duplicates[file.Path] {
 		return
 	}
 	if err := client.Upload(file); err != nil {
-		fmt.Fprintf(os.Stderr, "FAILED: %s: %v\n", path, err)
+		onStatus(fmt.Sprintf("FAILED: %s: %v", path, err))
 		return
 	}
-	fmt.Printf("  uploaded: %s\n", path)
+	onStatus(fmt.Sprintf("  uploaded: %s", path))
 }

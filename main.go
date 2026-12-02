@@ -7,6 +7,7 @@ import (
 
 	"mio9/vrc-screenshot-sync/internal/app"
 	"mio9/vrc-screenshot-sync/internal/config"
+	"mio9/vrc-screenshot-sync/internal/ui"
 )
 
 func main() {
@@ -23,7 +24,12 @@ func main() {
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
 
-	cfg, err := config.LoadConfig(config.Flags{
+	// No flags at all: double-clicked as a GUI app.
+	if len(given) == 0 {
+		uiMode()
+		return
+	}
+	t := config.Flags{
 		Source:      *source,
 		InstanceURL: *instanceURL,
 		APIKey:      *apiKey,
@@ -31,12 +37,27 @@ func main() {
 		DryRun:      *dryRun,
 		Sync:        *syncMode,
 		Given:       given,
-	})
+	}
+	cfg, err := config.LoadConfig(t)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 	if err := app.Run(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func uiMode() {
+	cfg, resolveErr := config.Resolve(config.Flags{})
+	var startupErr error
+	if resolveErr != nil {
+		startupErr = resolveErr
+	} else {
+		startupErr = config.Validate(cfg)
+	}
+	if err := ui.Run(cfg, startupErr); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}

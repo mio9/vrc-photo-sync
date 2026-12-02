@@ -50,8 +50,8 @@ func firstNonEmpty(flagSet bool, flagVal, envVal, fileVal string) string {
 	return fileVal
 }
 
-// userConfigPath returns <user config dir>/vrcss/config.json.
-func userConfigPath() (string, error) {
+// ConfigPath returns the user config file (<user config dir>/vrcss/config.json).
+func ConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -74,10 +74,39 @@ func loadUserConfig(path string) (fileConfig, error) {
 	return fc, nil
 }
 
-// LoadConfig resolves settings: flag > env > config file > default.
-func LoadConfig(f Flags) (Config, error) {
+// SetEdit writes the UI-editable fields to the user config file,
+// preserving any other keys.
+func SetEdit(path string, source, instanceURL, apiKey string, concurrency int, dryRun bool) error {
+	cfg := map[string]any{}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		// fresh file
+	} else if err != nil {
+		return err
+	} else if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("cannot parse config file %s: %w", path, err)
+	}
+
+	cfg["source"] = source
+	cfg["instanceUrl"] = instanceURL
+	cfg["apiKey"] = apiKey
+	cfg["concurrency"] = concurrency
+	cfg["dryRun"] = dryRun
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o600)
+}
+
+// Resolve resolves flags/env/file without validation.
+func Resolve(f Flags) (Config, error) {
 	fc := fileConfig{}
-	if path, err := userConfigPath(); err == nil {
+	if path, err := ConfigPath(); err == nil {
 		var err error
 		fc, err = loadUserConfig(path)
 		if err != nil {
@@ -88,27 +117,9 @@ func LoadConfig(f Flags) (Config, error) {
 	source := firstNonEmpty(f.Given["source"], f.Source, "", fc.Source)
 	if source == "" {
 		home, err := os.UserHomeDir()
-		if err != nil {
-			return Config{}, fmt.Errorf("cannot determine user home directory: %w", err)
+		if err == nil {
+			source = filepath.Join(home, "Pictures", "VRChat")
 		}
-		source = filepath.Join(home, "Pictures", "VRChat")
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		return Config{}, fmt.Errorf("source directory: %w", err)
-	}
-	if !info.IsDir() {
-		return Config{}, fmt.Errorf("source %q is not a directory", source)
-	}
-
-	instanceURL := firstNonEmpty(f.Given["instance-url"], f.InstanceURL, os.Getenv("IMMICH_URL"), fc.InstanceURL)
-	if instanceURL == "" {
-		return Config{}, fmt.Errorf("instance URL missing: pass --instance-url, set IMMICH_URL, or set instanceUrl in the user config file")
-	}
-
-	apiKey := firstNonEmpty(f.Given["api-key"], f.APIKey, os.Getenv("IMMICH_API_KEY"), fc.APIKey)
-	if apiKey == "" {
-		return Config{}, fmt.Errorf("API key missing: pass --api-key, set IMMICH_API_KEY, or set apiKey in the user config file")
 	}
 
 	concurrency := 0
@@ -120,9 +131,6 @@ func LoadConfig(f Flags) (Config, error) {
 	}
 	if concurrency == 0 {
 		concurrency = 4
-	}
-	if concurrency < 1 {
-		return Config{}, fmt.Errorf("concurrency must be >= 1 (set --concurrency or the config file)")
 	}
 
 	dryRun := false
@@ -141,16 +149,55 @@ func LoadConfig(f Flags) (Config, error) {
 
 	return Config{
 		Source:      source,
-		InstanceURL: normalizeAPIURL(instanceURL),
-		APIKey:      apiKey,
+		InstanceURL: NormalizeAPIURL(firstNonEmpty(f.Given["instance-url"], f.InstanceURL, os.Getenv("IMMICH_URL"), fc.InstanceURL)),
+		APIKey:      firstNonEmpty(f.Given["api-key"], f.APIKey, os.Getenv("IMMICH_API_KEY"), fc.APIKey),
 		Concurrency: concurrency,
 		DryRun:      dryRun,
 		Sync:        syncMode,
 	}, nil
 }
 
-// normalizeAPIURL appends /api if missing.
-func normalizeAPIURL(raw string) string {
+// Validate checks that the config is usable.
+func Validate(cfg Config) error {
+	if cfg.Source == "" {
+		return fmt.Errorf("cannot determine source directory: pass --source or set source in the user config file")
+	}
+	info, err := os.Stat(cfg.Source)
+	if err != nil {
+		return fmt.Errorf("source directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("source %q is not a directory", cfg.Source)
+	}
+	if cfg.InstanceURL == "" {
+		return fmt.Errorf("instance URL missing: pass --instance-url, set IMMICH_URL, or set instanceUrl in the user config file")
+	}
+	if cfg.APIKey == "" {
+		return fmt.Errorf("API key missing: pass --api-key, set IMMICH_API_KEY, or set apiKey in the user config file")
+	}
+	if cfg.Concurrency < 1 {
+		return fmt.Errorf("concurrency must be >= 1 (set --concurrency or the config file)")
+	}
+	return nil
+}
+
+// LoadConfig resolves settings and validates them.
+func LoadConfig(f Flags) (Config, error) {
+	cfg, err := Resolve(f)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := Validate(cfg); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// NormalizeAPIURL appends /api if missing.
+func NormalizeAPIURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
 	u := strings.TrimRight(raw, "/")
 	if !strings.HasSuffix(u, "/api") {
 		u += "/api"

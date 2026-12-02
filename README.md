@@ -1,12 +1,15 @@
 # VRC Screenshot Sync
 
-A small CLI that syncs VRChat screenshots into an [Immich](https://immich.app) instance.
+A small Windows app that syncs VRChat screenshots into an [Immich](https://immich.app) instance.
 
-By default it **watches** the source directory and uploads new images as they appear. Pass `--sync` for a one-shot **mass sync**: scan the whole tree, ask Immich which of those images are already uploaded (by SHA1 checksum), and upload only the missing ones — in parallel, with a dry-run mode and per-file error reporting.
+Double-clicking `vrcss.exe` (no arguments) opens a **UI window**: watches the source directory for new images, shows a live status line and log, and lets you edit the config, run a full sync, or quit. The same CLI shell is available with flags.
+
+With flags or no arguments, the CLI behaves the same: it **watches** the source directory and uploads new images as they appear. Pass `--sync` for a one-shot **mass sync**: scan the whole tree, ask Immich which of those images are already uploaded (by SHA1 checksum), and upload only the missing ones — in parallel, with a dry-run mode and per-file error reporting.
 
 ## Features
 
-- **Watch mode (default)**: recursive watch over the source directory; uploads each new image as it appears, skipping duplicates and hidden files. Ctrl+C stops.
+- **UI mode (no arguments)**: double-clicked, opens a window — edit config, save it, watch for new images, run a one-shot full sync (with confirmation), quit. The same watcher keeps running in the background.
+- **Watch mode (default CLI)**: recursive watch over the source directory; uploads each new image as it appears, skipping duplicates and hidden files. Ctrl+C stops.
 - **Sync mode (`--sync`)**: recursive scan, duplicate check, parallel upload of missing files, then exits.
 - Content-addressed duplicate detection via Immich's bulk upload check (SHA1 checksums) — safe to re-run any time
 - Parallel uploads with a configurable concurrency limit (sync mode)
@@ -87,7 +90,10 @@ Only `instanceUrl` and `apiKey` are required; the file's `instanceUrl`/`apiKey` 
 ## Usage
 
 ```sh
-# Watch mode (default): upload new images in the default source directory as they appear
+# UI: double-click vrcss.exe (no arguments)
+vrcss.exe
+
+# CLI watch mode: upload new images in the default source directory as they appear
 IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrcss.exe
 
 # One-shot mass sync, then exit

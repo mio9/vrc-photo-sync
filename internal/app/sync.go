@@ -12,34 +12,36 @@ import (
 
 // Sync runs the one-shot mass sync: scan, check, upload missing, exit.
 func Sync(cfg config.Config) error {
-	fmt.Printf("scanning %s ...\n", cfg.Source)
+	return SyncRun(cfg, func(msg string) { fmt.Println(msg) })
+}
+
+// SyncRun drives the mass sync; status lines go to onStatus.
+func SyncRun(cfg config.Config, onStatus func(string)) error {
+	onStatus(fmt.Sprintf("scanning %s ...", cfg.Source))
 	files, err := images.CollectImages(cfg.Source)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("found %d image files\n", len(files))
+	onStatus(fmt.Sprintf("found %d image files", len(files)))
 	if len(files) == 0 {
 		return nil
 	}
 
 	if cfg.DryRun {
-		shown := len(files)
-		if shown > 25 {
-			shown = 25
-		}
+		shown := min(len(files), 25)
 		for _, f := range files[:shown] {
-			fmt.Printf("  %s\n", f.Path)
+			onStatus("  " + f.Path)
 		}
 		if len(files) > shown {
-			fmt.Printf("  ... and %d more\n", len(files)-shown)
+			onStatus(fmt.Sprintf("  ... and %d more", len(files)-shown))
 		}
-		fmt.Println("dry-run: no uploads")
+		onStatus("dry-run: no uploads")
 		return nil
 	}
 
 	client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
 
-	fmt.Println("checking which images are already uploaded ...")
+	onStatus("checking which images are already uploaded ...")
 	duplicates, err := client.BulkUploadCheck(files)
 	if err != nil {
 		return fmt.Errorf("duplicate check: %w", err)
@@ -51,13 +53,13 @@ func Sync(cfg config.Config) error {
 			toUpload = append(toUpload, f)
 		}
 	}
-	fmt.Printf("%d already in Immich, %d to upload\n", len(duplicates), len(toUpload))
+	onStatus(fmt.Sprintf("%d already in Immich, %d to upload", len(duplicates), len(toUpload)))
 	if len(toUpload) == 0 {
 		return nil
 	}
 
 	failures := SyncFiles(client, toUpload, cfg.Concurrency)
-	fmt.Printf("uploaded %d, %d failed\n", len(toUpload)-len(failures), len(failures))
+	onStatus(fmt.Sprintf("uploaded %d, %d failed", len(toUpload)-len(failures), len(failures)))
 	if len(failures) > 0 {
 		for _, f := range failures {
 			fmt.Fprintf(os.Stderr, "FAILED: %s: %v\n", f.Path, f.Err)
@@ -90,12 +92,12 @@ func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int)
 
 			err := client.Upload(f)
 			mu.Lock()
+			defer mu.Unlock()
 			done++
 			if err != nil {
 				failures = append(failures, FileError{f.Path, err})
 			}
 			progress := done
-			mu.Unlock()
 			if progress%200 == 0 {
 				fmt.Printf("  ... %d/%d\n", progress, len(files))
 			}
