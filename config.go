@@ -13,9 +13,10 @@ type Config struct {
 	APIKey      string
 	Concurrency int
 	DryRun      bool
+	Sync        bool
 }
 
-func loadConfig(source, instanceURL, apiKey string, concurrency int, dryRun bool) (Config, error) {
+func loadConfig(source, instanceURL, apiKey string, concurrency int, dryRun, syncMode bool) (Config, error) {
 	if source == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -53,6 +54,7 @@ func loadConfig(source, instanceURL, apiKey string, concurrency int, dryRun bool
 		APIKey:      apiKey,
 		Concurrency: concurrency,
 		DryRun:      dryRun,
+		Sync:        syncMode,
 	}, nil
 }
 

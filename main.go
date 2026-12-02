@@ -13,10 +13,11 @@ func main() {
 		apiKey      = flag.String("api-key", "", "Immich API key (default: $IMMICH_API_KEY)")
 		concurrency = flag.Int("concurrency", 4, "parallel uploads")
 		dryRun      = flag.Bool("dry-run", false, "print what would be synced and exit without uploading")
+		syncMode    = flag.Bool("sync", false, "one-shot mass upload: scan, check duplicates, upload missing files and exit (default: watch for new images)")
 	)
 	flag.Parse()
 
-	cfg, err := loadConfig(*source, *instanceURL, *apiKey, *concurrency, *dryRun)
+	cfg, err := loadConfig(*source, *instanceURL, *apiKey, *concurrency, *dryRun, *syncMode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
@@ -28,6 +29,13 @@ func main() {
 }
 
 func run(cfg Config) error {
+	if cfg.Sync {
+		return runSync(cfg)
+	}
+	return runWatch(cfg)
+}
+
+func runSync(cfg Config) error {
 	fmt.Printf("scanning %s ...\n", cfg.Source)
 	files, err := collectImages(cfg.Source)
 	if err != nil {

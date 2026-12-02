@@ -2,14 +2,15 @@
 
 A small CLI that syncs VRChat screenshots into an [Immich](https://immich.app) instance.
 
-It walks a source directory, hashes every image, asks Immich which of those are already uploaded (by checksum), and uploads only the missing ones — in parallel, with a dry-run mode and per-file error reporting.
+By default it **watches** the source directory and uploads new images as they appear. Pass `--sync` for a one-shot **mass sync**: scan the whole tree, ask Immich which of those images are already uploaded (by SHA1 checksum), and upload only the missing ones — in parallel, with a dry-run mode and per-file error reporting.
 
 ## Features
 
-- Recursive scan of a source directory (default: `Pictures/VRChat` in the user profile)
+- **Watch mode (default)**: recursive watch over the source directory; uploads each new image as it appears, skipping duplicates and hidden files. Ctrl+C stops.
+- **Sync mode (`--sync`)**: recursive scan, duplicate check, parallel upload of missing files, then exits.
 - Content-addressed duplicate detection via Immich's bulk upload check (SHA1 checksums) — safe to re-run any time
-- Parallel uploads with a configurable concurrency limit
-- Dry-run mode to preview what would be synced
+- Parallel uploads with a configurable concurrency limit (sync mode)
+- Dry-run mode to preview what would be uploaded, in both modes
 - Skips hidden files and directories; unreadable files are skipped with a warning instead of aborting the run
 
 Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif`, `.bmp` (case-insensitive).
@@ -21,8 +22,10 @@ Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif
 
 ## Install / build
 
+VRChat (and this tool) only runs on Windows. Build the Windows executable (also when building from another platform):
+
 ```sh
-go build -o vrc-screenshot-sync .
+GOOS=windows go build -o vrc-screenshot-sync.exe .
 ```
 
 Or run directly:
@@ -33,39 +36,49 @@ go run .
 
 ## Configuration
 
-| Flag             | Environment variable | Default                       | Description                                          |
-| ---------------- | -------------------- | ----------------------------- | ---------------------------------------------------- |
-| `--source`       | —                    | `~/Pictures/VRChat`           | Directory to scan (recursive)                        |
-| `--instance-url` | `IMMICH_URL`         | — (required)                  | Immich instance URL, e.g. `http://192.168.1.10:2283` |
-| `--api-key`      | `IMMICH_API_KEY`     | — (required)                  | Immich API key                                       |
-| `--concurrency`  | —                    | `4`                           | Number of parallel uploads (>= 1)                    |
-| `--dry-run`      | —                    | `false`                       | Print what would be synced and exit                  |
+| Flag             | Environment variable | Default             | Description                                          |
+|------------------|----------------------|---------------------|------------------------------------------------------|
+| `--source`       | —                    | `~/Pictures/VRChat` | Directory to watch or scan (recursive)               |
+| `--instance-url` | `IMMICH_URL`         | — (required)        | Immich instance URL, e.g. `http://192.168.1.10:2283` |
+| `--api-key`      | `IMMICH_API_KEY`     | — (required)        | Immich API key                                       |
+| `--concurrency`  | —                    | `4`                 | Number of parallel uploads (sync mode, >= 1)         |
+| `--dry-run`      | —                    | `false`             | Print what would be uploaded, without uploading      |
+| `--sync`         | —                    | `false`             | One-shot mass sync then exit (default: watch mode)   |
 
 The instance URL may be given with or without the `/api` suffix; it is normalized automatically.
 
 ## Usage
 
 ```sh
-# Preview only
-IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrc-screenshot-sync --dry-run
-
-# Sync the default source directory
+# Watch mode (default): upload new images in the default source directory as they appear
 IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrc-screenshot-sync
 
-# Sync a custom directory with more parallel uploads
-vrc-screenshot-sync --source /path/to/screenshots --instance-url http://192.168.1.10:2283 --api-key ... --concurrency 8
+# One-shot mass sync, then exit
+vrc-screenshot-sync --sync --instance-url http://192.168.1.10:2283 --api-key ...
+
+# Preview only, in either mode
+IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrc-screenshot-sync --dry-run
+
+# Watch a custom directory
+vrc-screenshot-sync --source /path/to/screenshots --instance-url http://192.168.1.10:2283 --api-key ...
 ```
 
-In dry-run mode the first 25 files are printed (plus a count of the rest) and nothing is uploaded.
+In watch mode each candidate file prints one line (`would upload:` / `uploaded:`). In sync mode the first 25 files are printed (plus a count of the rest) and nothing is uploaded in dry-run mode.
 
 ## How it works
 
+**Watch mode (default)**:
+1. Watches the source directory recursively for new files (hidden files and system/temp files are ignored).
+2. For each new image: hashes it (SHA1), checks Immich for that checksum, skips it if already present, otherwise uploads it with `x-immich-checksum` set to the SHA1.
+3. Runs until interrupted (Ctrl+C). Individual file failures are printed and the watch keeps going.
+
+**Sync mode (`--sync`)**:
 1. Scans the source directory recursively, skipping hidden files/directories.
 2. Computes a SHA1 checksum for each image file.
 3. Calls Immich's `POST /assets/bulk-upload-check` (in batches of 500) to find which files are already uploaded.
 4. Uploads the remaining files via `POST /assets` with a multipart form, setting `fileCreatedAt` / `fileModifiedAt` to the file's mtime and the `x-immich-checksum` header.
 
-Files that fail to upload are reported on stderr, and the process exits with a non-zero status if any fail. Uploads are processed in parallel up to `--concurrency`; progress is printed every 200 uploads.
+Files that fail to upload are reported on stderr, and the process exits with a non-zero status in sync mode if any fail. Uploads are processed in parallel up to `--concurrency`; progress is printed every 200 uploads.
 
 ## Development
 
