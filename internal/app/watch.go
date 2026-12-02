@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -8,11 +8,15 @@ import (
 	"time"
 
 	"github.com/sgtdi/fswatcher/v2"
+
+	"mio9/vrc-screenshot-sync/internal/config"
+	"mio9/vrc-screenshot-sync/internal/images"
+	"mio9/vrc-screenshot-sync/internal/immich"
 )
 
-// runWatch watches the source directory and uploads new images as they appear.
+// Watch watches the source directory and uploads new images as they appear.
 // It runs until Ctrl+C (or another interrupt).
-func runWatch(cfg Config) error {
+func Watch(cfg config.Config) error {
 	w, err := fswatcher.New(
 		fswatcher.WithPath(cfg.Source,
 			fswatcher.WithEventMask(fswatcher.EventCreate),
@@ -30,7 +34,7 @@ func runWatch(cfg Config) error {
 	go func() { result <- w.Watch(ctx) }()
 
 	fmt.Printf("watching %s for new images (Ctrl+C to stop)\n", cfg.Source)
-	client := newClient(cfg.InstanceURL, cfg.APIKey)
+	client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
 
 	for event := range w.Events() {
 		handleWatchEvent(client, cfg, event.Path)
@@ -42,27 +46,27 @@ func runWatch(cfg Config) error {
 	return nil
 }
 
-func handleWatchEvent(client *client, cfg Config, path string) {
-	if !isImage(path) {
+func handleWatchEvent(client *immich.Client, cfg config.Config, path string) {
+	if !images.IsImage(path) {
 		return
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return
 	}
-	sum, err := sha1File(path)
+	sum, err := images.SHA1File(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: skipped %s: %v\n", path, err)
 		return
 	}
-	file := ImageFile{Path: path, Size: info.Size(), Mtime: info.ModTime(), Checksum: sum}
+	file := images.ImageFile{Path: path, Size: info.Size(), Mtime: info.ModTime(), Checksum: sum}
 
 	if cfg.DryRun {
 		fmt.Printf("  would upload: %s\n", path)
 		return
 	}
 
-	duplicates, err := client.bulkUploadCheck([]ImageFile{file})
+	duplicates, err := client.BulkUploadCheck([]images.ImageFile{file})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: duplicate check: %v\n", err)
 		return
@@ -70,7 +74,7 @@ func handleWatchEvent(client *client, cfg Config, path string) {
 	if duplicates[file.Path] {
 		return
 	}
-	if err := client.upload(file); err != nil {
+	if err := client.Upload(file); err != nil {
 		fmt.Fprintf(os.Stderr, "FAILED: %s: %v\n", path, err)
 		return
 	}

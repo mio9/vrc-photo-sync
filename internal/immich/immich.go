@@ -1,4 +1,4 @@
-package main
+package immich
 
 import (
 	"bytes"
@@ -11,16 +11,18 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"mio9/vrc-screenshot-sync/internal/images"
 )
 
-type client struct {
+type Client struct {
 	baseURL string
 	apiKey  string
 	http    *http.Client
 }
 
-func newClient(baseURL, apiKey string) *client {
-	return &client{
+func NewClient(baseURL, apiKey string) *Client {
+	return &Client{
 		baseURL: baseURL,
 		apiKey:  apiKey,
 		http:    &http.Client{Timeout: 5 * time.Minute},
@@ -47,15 +49,15 @@ type checkResponse struct {
 	Results []checkResult `json:"results"`
 }
 
-func (c *client) do(req *http.Request) (*http.Response, error) {
+func (c *Client) do(req *http.Request) (*http.Response, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("x-api-key", c.apiKey)
 	return c.http.Do(req)
 }
 
-// bulkUploadCheck returns the set of file paths whose content already exists
+// BulkUploadCheck returns the set of file paths whose content already exists
 // in Immich (identified by checksum).
-func (c *client) bulkUploadCheck(files []ImageFile) (map[string]bool, error) {
+func (c *Client) BulkUploadCheck(files []images.ImageFile) (map[string]bool, error) {
 	duplicates := make(map[string]bool)
 	const batchSize = 500
 
@@ -104,7 +106,7 @@ func (c *client) bulkUploadCheck(files []ImageFile) (map[string]bool, error) {
 	return duplicates, nil
 }
 
-func (c *client) upload(f ImageFile) error {
+func (c *Client) Upload(f images.ImageFile) error {
 	fh, err := os.Open(f.Path)
 	if err != nil {
 		return err

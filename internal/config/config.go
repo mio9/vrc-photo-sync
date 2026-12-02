@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"fmt"
@@ -16,7 +16,7 @@ type Config struct {
 	Sync        bool
 }
 
-func loadConfig(source, instanceURL, apiKey string, concurrency int, dryRun, syncMode bool) (Config, error) {
+func LoadConfig(source, instanceURL, apiKey string, concurrency int, dryRun, syncMode bool) (Config, error) {
 	if source == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {

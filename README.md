@@ -18,14 +18,25 @@ Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif
 ## Requirements
 
 - Go 1.27+
-- An Immich instance with an API key (see the Immich docs for how to create one)
+- An Immich instance with an API key
+
+### Create the API key
+
+The app calls two endpoints — `POST /assets` (upload) and `POST /assets/bulk-upload-check` (duplicate check) — and both require the **`asset.upload`** permission.
+
+1. Open the Immich web app and go to **Account Settings → API Keys**.
+2. Create a new key (e.g. named `vrcss`).
+3. Grant it the **`asset.upload`** permission (and nothing else is needed).
+4. Copy the key — it is only shown once — and pass it via `--api-key` or `IMMICH_API_KEY`.
+
+On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; create the key there with the **`all`** permission instead.
 
 ## Install / build
 
 VRChat (and this tool) only runs on Windows. Build the Windows executable (also when building from another platform):
 
 ```sh
-GOOS=windows go build -o vrcss.exe .
+GOOS=windows GOARCH=amd64 go build -o vrcss.exe .
 ```
 
 Or run directly:

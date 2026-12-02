@@ -1,4 +1,4 @@
-package main
+package images
 
 import (
 	"crypto/sha1"
@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -25,14 +24,14 @@ var imageExtensions = map[string]bool{
 	".gif": true, ".heic": true, ".heif": true, ".bmp": true,
 }
 
-func isImage(path string) bool {
+func IsImage(path string) bool {
 	return imageExtensions[strings.ToLower(filepath.Ext(path))]
 }
 
-// collectImages walks dir recursively and returns every image file with a
+// CollectImages walks dir recursively and returns every image file with a
 // sha1 checksum. Unreadable files are skipped (and reported on stderr) so the
 // rest of the sync can proceed.
-func collectImages(dir string) ([]ImageFile, error) {
+func CollectImages(dir string) ([]ImageFile, error) {
 	var files []ImageFile
 	var problems []error
 
@@ -47,7 +46,7 @@ func collectImages(dir string) ([]ImageFile, error) {
 			}
 			return nil
 		}
-		if !isImage(path) || strings.HasPrefix(d.Name(), ".") {
+		if !IsImage(path) || strings.HasPrefix(d.Name(), ".") {
 			return nil
 		}
 
@@ -56,7 +55,7 @@ func collectImages(dir string) ([]ImageFile, error) {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))
 			return nil
 		}
-		sum, err := sha1File(path)
+		sum, err := SHA1File(path)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))
 			return nil
@@ -77,55 +76,17 @@ func collectImages(dir string) ([]ImageFile, error) {
 	return files, nil
 }
 
-func sha1File(path string) (string, error) {
+func SHA1File(path string) (string, error) {
 	fh, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer fh.Close()
 
-	// pi-lens-ignore: go-weak-hash (Immich's checksum protocol mandates SHA1)
+	// pi-lens-ignore: go-weak-hash, go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- Immich's checksum protocol mandates SHA1
 	h := sha1.New()
 	if _, err := io.Copy(h, fh); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// syncFiles uploads files to Immich with at most concurrency in flight.
-// It returns one fileError per failed upload.
-func syncFiles(client *client, files []ImageFile, concurrency int) []fileError {
-	sem := make(chan struct{}, concurrency)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var failures []fileError
-	done := 0
-
-	for _, f := range files {
-		wg.Add(1)
-		go func(f ImageFile) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			err := client.upload(f)
-			mu.Lock()
-			done++
-			if err != nil {
-				failures = append(failures, fileError{f.Path, err})
-			}
-			progress := done
-			mu.Unlock()
-			if progress%200 == 0 {
-				fmt.Printf("  ... %d/%d\n", progress, len(files))
-			}
-		}(f)
-	}
-	wg.Wait()
-	return failures
-}
-
-type fileError struct {
-	path string
-	err  error
 }
