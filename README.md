@@ -2,13 +2,13 @@
 
 A small Windows app that syncs VRChat screenshots into an [Immich](https://immich.app) instance.
 
-Double-clicking `vrcss.exe` (no arguments) opens a **UI window**: watches the source directory for new images, shows a live status line and log, and lets you edit the config, run a full sync, or quit. The same CLI shell is available with flags.
+Double-clicking `vrcss.exe` (no arguments) opens a **native window** (via [go-gui](https://github.com/go-gui-org/go-gui), no browser or extra runtime needed): watches the source directory for new images, shows a live status line and log, and lets you edit the config, run a full sync, or quit. The same CLI is available with flags.
 
 With flags or no arguments, the CLI behaves the same: it **watches** the source directory and uploads new images as they appear. Pass `--sync` for a one-shot **mass sync**: scan the whole tree, ask Immich which of those images are already uploaded (by SHA1 checksum), and upload only the missing ones — in parallel, with a dry-run mode and per-file error reporting.
 
 ## Features
 
-- **UI mode (no arguments)**: double-clicked, opens a window — edit config, save it, watch for new images, run a one-shot full sync (with confirmation), quit. The same watcher keeps running in the background.
+- **UI mode (no arguments)**: double-clicked, opens a native go-gui window — edit config, save it, watch for new images, run a one-shot full sync (with confirmation), quit. The same watcher keeps running in the background.
 - **Watch mode (default CLI)**: recursive watch over the source directory; uploads each new image as it appears, skipping duplicates and hidden files. Ctrl+C stops.
 - **Sync mode (`--sync`)**: recursive scan, duplicate check, parallel upload of missing files, then exits.
 - Content-addressed duplicate detection via Immich's bulk upload check (SHA1 checksums) — safe to re-run any time

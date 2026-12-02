@@ -1,177 +1,323 @@
-//go:build windows
-
+// Package ui renders the desktop window. Zero-arg launch is the UI
+// mode; flags keep today's CLI behavior (see main.go).
 package ui
 
 import (
 	"context"
-	_ "embed"
-	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/jchv/go-webview2"
+	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend"
 	"mio9/vrc-screenshot-sync/internal/app"
 	"mio9/vrc-screenshot-sync/internal/config"
 )
 
-//go:embed ui.html
-var pageTemplate string
+const maxLogLines = 60
 
-type session struct {
-	wv   webview2.WebView
-	mu   sync.Mutex
-	cfg  config.Config
-	push func(string)
-
+// App is the typed window state. Fields are guarded by mu; the view
+// reads a snapshot each frame.
+type App struct {
+	mu          sync.Mutex
+	window      *gui.Window
+	bootSource  string
+	source      string
+	instanceURL string
+	apiKey      string
+	concurrency string
+	dryRun      bool
+	status      string
+	log         []string
 	syncRunning bool
 }
 
-// Run shows the window and runs until it is closed. The watch loop runs
-// in the background until close, as in CLI watch mode.
-func Run(cfg config.Config, startupErr error) error {
-	wv := webview2.NewWithOptions(webview2.WebViewOptions{
-		WindowOptions: webview2.WindowOptions{
-			Title:  "VRC Screenshot Sync",
-			Width:  760,
-			Height: 620,
-			Center: true,
-		},
-	})
-	if wv == nil {
-		return fmt.Errorf("failed to create webview window")
-	}
+type snapshot struct {
+	source, instanceURL, apiKey string
+	concurrencyText             string
+	dryRun                      bool
+	status                      string
+	log                         []string
+	syncRunning                 bool
+}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &session{wv: wv, cfg: cfg}
-	s.push = func(msg string) {
-		if msg == "" {
+// concurrency parses the field for use; empty means "unset" (load 4).
+func (s snapshot) concurrency() (int, error) {
+	t := strings.TrimSpace(s.concurrencyText)
+	if t == "" {
+		return 4, nil
+	}
+	n, err := strconv.Atoi(t)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("concurrency must be a number >= 1")
+	}
+	return n, nil
+}
+
+func (a *App) snapshot() snapshot {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	log := make([]string, 0, len(a.log))
+	for i, m := range a.log {
+		log = append(log, fmt.Sprintf("%2d. %s", i+1, m))
+	}
+	return snapshot{
+		source: a.source, instanceURL: a.instanceURL, apiKey: a.apiKey,
+		concurrencyText: a.concurrency, dryRun: a.dryRun,
+		status: a.status, log: log, syncRunning: a.syncRunning,
+	}
+}
+
+// cfg builds the current runtime config from field state. It never
+// fails: an unparseable concurrency falls back to 4.
+func (a *App) cfg() config.Config {
+	s := a.snapshot()
+	n, _ := s.concurrency()
+	if n < 1 {
+		n = 4
+	}
+	return config.Config{
+		Source:      s.source,
+		InstanceURL: config.NormalizeAPIURL(s.instanceURL),
+		APIKey:      s.apiKey,
+		Concurrency: n,
+		DryRun:      s.dryRun,
+	}
+}
+
+// push records a status line from any goroutine and refreshes the view.
+func (a *App) push(msg string) {
+	if msg == "" {
+		return
+	}
+	a.mu.Lock()
+	a.status = msg
+	a.log = append(a.log, msg)
+	if len(a.log) > maxLogLines {
+		a.log = a.log[len(a.log)-maxLogLines:]
+	}
+	window := a.window
+	a.mu.Unlock()
+	if window != nil {
+		window.InvalidateLayout()
+	}
+}
+
+func (a *App) setSource(v string)      { a.mu.Lock(); a.source = v; a.mu.Unlock() }
+func (a *App) setInstanceURL(v string) { a.mu.Lock(); a.instanceURL = v; a.mu.Unlock() }
+func (a *App) setAPIKey(v string)      { a.mu.Lock(); a.apiKey = v; a.mu.Unlock() }
+func (a *App) setConcurrency(v string) { a.mu.Lock(); a.concurrency = v; a.mu.Unlock() }
+func (a *App) setDryRun(v bool)        { a.mu.Lock(); a.dryRun = v; a.mu.Unlock() }
+func (a *App) toggleDryRun()           { a.setDryRun(!a.snapshot().dryRun) }
+
+func (a *App) runWatch(ctx context.Context) error {
+	return app.WatchEventLoop(ctx, func() config.Config { return a.cfg() }, a.push)
+}
+
+func (a *App) saveSettings() {
+	s := a.snapshot()
+	n, err := s.concurrency()
+	if err != nil {
+		a.push("Save failed: " + err.Error())
+		return
+	}
+	path, err := config.ConfigPath()
+	if err != nil {
+		a.push("Save failed: " + err.Error())
+		return
+	}
+	if err := config.SetEdit(path, s.source, s.instanceURL, s.apiKey, n, s.dryRun); err != nil {
+		a.push("Save failed: " + err.Error())
+		return
+	}
+	note := "Saved to " + path
+	if s.source != a.bootSource {
+		note += " — source changes apply on restart"
+	}
+	a.push(note)
+}
+
+func (a *App) askFullSync(ctx gui.EventCtx) {
+	ctx.Window.Dialog(gui.DialogCfg{
+		DialogType: gui.DialogConfirm,
+		Title:      "Full sync?",
+		Body:       "Upload every image not already in Immich? This scans the whole source folder and uploads missing images.",
+		OnOkYes:    func(_ *gui.Window) { a.startFullSync() },
+		OnCancelNo: func(_ *gui.Window) {},
+	})
+}
+
+func (a *App) startFullSync() {
+	a.mu.Lock()
+	if a.syncRunning {
+		a.mu.Unlock()
+		return
+	}
+	a.syncRunning = true
+	a.mu.Unlock()
+	a.push("Full sync started — scanning the source folder…")
+	go func() {
+		err := app.SyncRun(a.cfg(), a.push)
+		a.mu.Lock()
+		a.syncRunning = false
+		a.mu.Unlock()
+		if err != nil {
+			a.push("Full sync failed: " + err.Error())
 			return
 		}
-		wv.Dispatch(func() {
-			wv.Eval("window._pushStatus(" + jsString(msg) + ")")
-		})
-	}
+		a.push("Full sync complete")
+	}()
+}
 
-	if err := wv.Bind("saveSettings", s.saveSettings); err != nil {
-		return err
-	}
-	if err := wv.Bind("fullSync", s.beginFullSync); err != nil {
-		return err
-	}
-	if err := wv.Bind("quit", s.quit); err != nil {
-		return err
-	}
+func (a *App) quit(ctx gui.EventCtx) {
+	ctx.Window.Close()
+}
 
-	go s.runWatch(ctx)
-
-	wv.SetHtml(renderPage(cfg))
-
+// Run takes the already-resolved config. startupErr, when non-nil, is
+// surfaced in the window instead of aborting the launch.
+func Run(cfg config.Config, startupErr error) error {
+	app := &App{
+		bootSource:  cfg.Source,
+		source:      cfg.Source,
+		instanceURL: cfg.InstanceURL,
+		apiKey:      cfg.APIKey,
+		concurrency: strconv.Itoa(cfg.Concurrency),
+		dryRun:      cfg.DryRun,
+		status:      "Watching for new images…",
+	}
+	w := gui.SimpleWindow("VRC Screenshot Sync", 800, 680, app, func(w *gui.Window) {
+		app.window = w
+		w.SetView(app.view)
+	})
 	if startupErr != nil {
-		s.push("Configuration incomplete: " + startupErr.Error() + " — set the values below and save")
+		app.push("Configuration incomplete: " + startupErr.Error() + " — edit the fields below and save")
 	}
-	wv.Run()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		err := app.runWatch(ctx)
+		if err != nil && ctx.Err() == nil {
+			app.push("Watcher stopped: " + err.Error())
+		}
+	}()
+	backend.Run(w)
 	cancel()
 	return nil
 }
 
-func (s *session) currentCfg() config.Config {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg
-}
-
-func (s *session) setCfg(cfg config.Config) {
-	s.mu.Lock()
-	s.cfg = cfg
-	s.mu.Unlock()
-}
-
-func (s *session) runWatch(ctx context.Context) {
-	err := app.WatchEventLoop(ctx, func() config.Config { return s.currentCfg() }, s.push)
-	if err != nil {
-		s.push("watcher error: " + err.Error())
-	}
-}
-
-func (s *session) saveSettings(source, instanceURL, apiKey string, concurrency int, dryRun bool) (string, error) {
-	oldSource := s.currentCfg().Source
-
-	path, err := config.ConfigPath()
-	if err != nil {
-		return "", err
-	}
-	if err := config.SetEdit(path, source, instanceURL, apiKey, concurrency, dryRun); err != nil {
-		return "", err
-	}
-
-	if concurrency < 1 {
-		concurrency = 4
-	}
-	s.setCfg(config.Config{
-		Source:      source,
-		InstanceURL: config.NormalizeAPIURL(instanceURL),
-		APIKey:      apiKey,
-		Concurrency: concurrency,
-		DryRun:      dryRun,
-		Sync:        s.currentCfg().Sync,
+// view is rebuilt every frame from the snapshot.
+func (a *App) view(w *gui.Window) gui.View {
+	s := a.snapshot()
+	return gui.Column(gui.ContainerCfg{
+		Sizing:  gui.FillFill,
+		Padding: gui.NewPadding(16, 20, 16, 20),
+		Spacing: gui.SpacingSmall,
+		Content: []gui.View{
+			gui.Label("VRC Screenshot Sync", gui.CurrentTheme().TextStyleDisplay),
+			gui.Text(gui.TextCfg{Text: s.status, Sizing: gui.FillFit, Mode: gui.TextModeWrap}),
+			logView(s),
+			configSection(s, a),
+			buttonRow(s, a),
+		},
 	})
-
-	msg := "Saved to " + path
-	if source != oldSource {
-		msg += " — source changes apply on restart"
-	}
-	return msg, nil
 }
 
-func (s *session) beginFullSync() string {
-	s.mu.Lock()
+func logView(s snapshot) gui.View {
+	return gui.ListBox(gui.ListBoxCfg{
+		ID:     "log",
+		Items:  s.log,
+		Height: 150,
+		Sizing: gui.FillFit,
+	})
+}
+
+func configSection(s snapshot, a *App) gui.View {
+	return gui.Column(gui.ContainerCfg{
+		Sizing:  gui.FillFit,
+		Spacing: gui.SpacingSmall,
+		Content: []gui.View{
+			fieldRow("Source:", gui.Input(gui.InputCfg{
+				ID:          "source",
+				Text:        s.source,
+				Placeholder: `C:\Users\You\Pictures\VRChat`,
+				Sizing:      gui.FillFit,
+				OnTextChanged: func(v string, _ gui.EventCtx) {
+					a.setSource(v)
+				},
+			})),
+			fieldRow("Instance URL:", gui.Input(gui.InputCfg{
+				ID:          "instance-url",
+				Text:        s.instanceURL,
+				Placeholder: "http://192.168.1.10:2283",
+				Sizing:      gui.FillFit,
+				OnTextChanged: func(v string, _ gui.EventCtx) {
+					a.setInstanceURL(v)
+				},
+			})),
+			fieldRow("API key:", gui.Input(gui.InputCfg{
+				ID:          "api-key",
+				Text:        s.apiKey,
+				IsPassword:  true,
+				Placeholder: "API key",
+				Sizing:      gui.FillFit,
+				OnTextChanged: func(v string, _ gui.EventCtx) {
+					a.setAPIKey(v)
+				},
+			})),
+			fieldRow("Concurrency:", gui.Input(gui.InputCfg{
+				ID:          "concurrency",
+				Text:        s.concurrencyText,
+				Placeholder: "4",
+				Sizing:      gui.FillFit,
+				OnTextChanged: func(v string, _ gui.EventCtx) {
+					a.setConcurrency(v)
+				},
+			})),
+			gui.LabeledToggle("dry-run", "Dry run — preview only, do not upload", s.dryRun, func(_ gui.EventCtx) {
+				a.toggleDryRun()
+			}),
+		},
+	})
+}
+
+// fieldRow is one labeled row: fixed-width label, fill-width field.
+func fieldRow(label string, field gui.View) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing:  gui.FillFit,
+		Spacing: gui.SpacingSmall,
+		Content: []gui.View{
+			gui.Text(gui.TextCfg{Text: label, MinWidth: 110, Sizing: gui.FixedFixed}),
+			field,
+		},
+	})
+}
+
+func buttonRow(s snapshot, a *App) gui.View {
+	save := gui.Button(gui.ButtonCfg{
+		ID:      "save",
+		Label:   "Save settings",
+		Variant: gui.ButtonPrimary,
+		OnClick: func(_ gui.EventCtx) { a.saveSettings() },
+	})
+	var syncBtn gui.View
 	if s.syncRunning {
-		s.mu.Unlock()
-		return "Full sync already running"
+		syncBtn = gui.Button(gui.ButtonCfg{ID: "sync", Label: "Syncing…", Disabled: true})
+	} else {
+		syncBtn = gui.Button(gui.ButtonCfg{
+			ID:      "sync",
+			Label:   "Full sync",
+			OnClick: func(ctx gui.EventCtx) { a.askFullSync(ctx) },
+		})
 	}
-	s.syncRunning = true
-	s.mu.Unlock()
-
-	s.push("Full sync started — scanning the source folder…")
-	go func() {
-		defer func() {
-			s.mu.Lock()
-			s.syncRunning = false
-			s.mu.Unlock()
-		}()
-		if err := app.SyncRun(s.currentCfg(), s.push); err != nil {
-			s.push("Full sync failed: " + err.Error())
-		} else {
-			s.push("Full sync complete")
-		}
-	}()
-	return "Full sync started"
-}
-
-func (s *session) quit() {
-	s.wv.Terminate()
-}
-
-func renderPage(cfg config.Config) string {
-	data := map[string]any{
-		"source":      cfg.Source,
-		"instanceUrl": cfg.InstanceURL,
-		"apiKey":      cfg.APIKey,
-		"concurrency": cfg.Concurrency,
-		"dryRun":      cfg.DryRun,
-	}
-	j, err := json.Marshal(data)
-	if err != nil {
-		return pageTemplate
-	}
-	return strings.Replace(pageTemplate, "/*__CONFIG__*/", string(j), 1)
-}
-
-func jsString(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "null"
-	}
-	return string(b)
+	quit := gui.Button(gui.ButtonCfg{
+		ID:      "quit",
+		Label:   "Quit",
+		OnClick: func(ctx gui.EventCtx) { a.quit(ctx) },
+	})
+	return gui.Row(gui.ContainerCfg{
+		Sizing:  gui.FillFit,
+		HAlign:  gui.HAlignRight,
+		Spacing: gui.SpacingSmall,
+		Content: []gui.View{save, syncBtn, quit},
+	})
 }
