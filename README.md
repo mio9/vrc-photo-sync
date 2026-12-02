@@ -58,6 +58,32 @@ go run .
 
 The instance URL may be given with or without the `/api` suffix; it is normalized automatically.
 
+### User config file
+
+Optional user-level config file, JSON. All settings can live here instead of (or as a baseline for) the flags:
+
+- **Windows**: `%APPDATA%\vrcss\config.json` (i.e. `C:\Users\<user>\AppData\Roaming\vrcss\config.json`)
+- **Linux (dev)**: `~/.config/vrcss/config.json`
+
+```json
+{
+  "source": "C:\\Users\\<user>\\Pictures\\VRChat",
+  "instanceUrl": "http://192.168.1.10:2283",
+  "apiKey": "my-api-key",
+  "concurrency": 4,
+  "dryRun": false,
+  "sync": false
+}
+```
+
+A missing file is fine — the flags and environment variables still work. Precedence (most specific wins):
+
+```
+CLI flag  >  environment variable  >  user config file  >  default value
+```
+
+Only `instanceUrl` and `apiKey` are required; the file's `instanceUrl`/`apiKey` plus the `IMMICH_URL`/`IMMICH_API_KEY` environment variables have the same fallback role as before.
+
 ## Usage
 
 ```sh

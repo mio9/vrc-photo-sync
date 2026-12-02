@@ -1,0 +1,199 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func setup(t *testing.T) (tmp string) {
+	t.Helper()
+	tmp = t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("APPDATA", tmp)
+	t.Setenv("IMMICH_URL", "")
+	t.Setenv("IMMICH_API_KEY", "")
+	return tmp
+}
+
+func writeConfig(t *testing.T, tmp, json string) {
+	t.Helper()
+	dir := filepath.Join(tmp, "vrcss")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(json), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigFileOnly(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, tmp, `{"source":"`+src+`","instanceUrl":"http://file:2283","apiKey":"file-key","concurrency":7,"dryRun":true,"sync":true}`)
+
+	cfg, err := LoadConfig(Flags{Given: map[string]bool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Source != src {
+		t.Errorf("source = %q, want %q", cfg.Source, src)
+	}
+	if cfg.InstanceURL != "http://file:2283/api" {
+		t.Errorf("instanceURL = %q, want http://file:2283/api", cfg.InstanceURL)
+	}
+	if cfg.APIKey != "file-key" {
+		t.Errorf("apiKey = %q, want file-key", cfg.APIKey)
+	}
+	if cfg.Concurrency != 7 {
+		t.Errorf("concurrency = %d, want 7", cfg.Concurrency)
+	}
+	if !cfg.DryRun {
+		t.Error("dryRun = false, want true (from file)")
+	}
+	if !cfg.Sync {
+		t.Error("sync = false, want true (from file)")
+	}
+}
+
+func TestEnvOverridesFile(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, tmp, `{"source":"`+src+`","instanceUrl":"http://file:2283","apiKey":"file-key","concurrency":7,"dryRun":true}`)
+	t.Setenv("IMMICH_URL", "http://env:2283")
+	t.Setenv("IMMICH_API_KEY", "env-key")
+
+	cfg, err := LoadConfig(Flags{Given: map[string]bool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.InstanceURL != "http://env:2283/api" {
+		t.Errorf("instanceURL = %q, want env value", cfg.InstanceURL)
+	}
+	if cfg.APIKey != "env-key" {
+		t.Errorf("apiKey = %q, want env value", cfg.APIKey)
+	}
+	if cfg.Concurrency != 7 {
+		t.Errorf("concurrency = %d, want file value 7", cfg.Concurrency)
+	}
+	if !cfg.DryRun {
+		t.Error("dryRun = false, want true (from file)")
+	}
+}
+
+func TestFlagOverridesEnvAndFile(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, tmp, `{"source":"`+src+`","instanceUrl":"http://file:2283","apiKey":"file-key","concurrency":7,"dryRun":true,"sync":true}`)
+	t.Setenv("IMMICH_URL", "http://env:2283")
+	t.Setenv("IMMICH_API_KEY", "env-key")
+
+	cfg, err := LoadConfig(Flags{
+		InstanceURL: "http://flag:2283",
+		Concurrency: 9,
+		Sync:        false,
+		Given:       map[string]bool{"instance-url": true, "concurrency": true, "sync": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.InstanceURL != "http://flag:2283/api" {
+		t.Errorf("instanceURL = %q, want flag value", cfg.InstanceURL)
+	}
+	if cfg.APIKey != "env-key" {
+		t.Errorf("apiKey = %q, want env value (flag/file absent)", cfg.APIKey)
+	}
+	if cfg.Concurrency != 9 {
+		t.Errorf("concurrency = %d, want flag value 9", cfg.Concurrency)
+	}
+	if !cfg.DryRun {
+		t.Error("dryRun = false, want true (from file)")
+	}
+	if cfg.Sync {
+		t.Error("sync = true, want false (explicit flag beats file)")
+	}
+}
+
+func TestNoConfigFileNoEnvDefaults(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadConfig(Flags{
+		Source:      src,
+		InstanceURL: "http://flag:2283",
+		APIKey:      "flag-key",
+		Given:       map[string]bool{"source": true, "instance-url": true, "api-key": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Concurrency != 4 {
+		t.Errorf("concurrency = %d, want default 4", cfg.Concurrency)
+	}
+	if cfg.DryRun || cfg.Sync {
+		t.Errorf("dryRun/sync = %v/%v, want false/false", cfg.DryRun, cfg.Sync)
+	}
+}
+
+func TestDefaultSourceFromHome(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "Pictures", "VRChat")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadConfig(Flags{
+		InstanceURL: "http://flag:2283",
+		APIKey:      "flag-key",
+		Given:       map[string]bool{"instance-url": true, "api-key": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Source != src {
+		t.Errorf("source = %q, want default %q", cfg.Source, src)
+	}
+}
+
+func TestInvalidConfigFile(t *testing.T) {
+	tmp := setup(t)
+	writeConfig(t, tmp, `{"instanceUrl":`)
+
+	_, err := LoadConfig(Flags{Given: map[string]bool{}})
+	if err == nil {
+		t.Fatal("expected error for invalid config file")
+	}
+	if !strings.Contains(err.Error(), "config file") {
+		t.Errorf("error %q does not mention the config file", err)
+	}
+}
+
+func TestMissingInstanceURL(t *testing.T) {
+	tmp := setup(t)
+	if err := os.MkdirAll(filepath.Join(tmp, "Pictures", "VRChat"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := LoadConfig(Flags{Given: map[string]bool{}})
+	if err == nil {
+		t.Fatal("expected error when instance URL is missing")
+	}
+	if !strings.Contains(err.Error(), "instance URL missing") {
+		t.Errorf("error %q should say instance URL missing", err)
+	}
+}

@@ -12,15 +12,26 @@ import (
 func main() {
 	var (
 		source      = flag.String("source", "", `directory to scan (default: Pictures\VRChat in the user profile)`)
-		instanceURL = flag.String("instance-url", "", "Immich instance URL, e.g. http://192.168.1.10:2283 (default: $IMMICH_URL)")
-		apiKey      = flag.String("api-key", "", "Immich API key (default: $IMMICH_API_KEY)")
-		concurrency = flag.Int("concurrency", 4, "parallel uploads")
+		instanceURL = flag.String("instance-url", "", "Immich instance URL, e.g. http://192.168.1.10:2283 (default: $IMMICH_URL, then the user config file)")
+		apiKey      = flag.String("api-key", "", "Immich API key (default: $IMMICH_API_KEY, then the user config file)")
+		concurrency = flag.Int("concurrency", 0, "parallel uploads (default: 4)")
 		dryRun      = flag.Bool("dry-run", false, "print what would be synced and exit without uploading")
 		syncMode    = flag.Bool("sync", false, "one-shot mass upload: scan, check duplicates, upload missing files and exit (default: watch for new images)")
 	)
 	flag.Parse()
 
-	cfg, err := config.LoadConfig(*source, *instanceURL, *apiKey, *concurrency, *dryRun, *syncMode)
+	given := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
+
+	cfg, err := config.LoadConfig(config.Flags{
+		Source:      *source,
+		InstanceURL: *instanceURL,
+		APIKey:      *apiKey,
+		Concurrency: *concurrency,
+		DryRun:      *dryRun,
+		Sync:        *syncMode,
+		Given:       given,
+	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
