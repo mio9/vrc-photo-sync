@@ -1,4 +1,4 @@
-# vrc-screenshot-sync
+# VRC Screenshot Sync
 
 A small CLI that syncs VRChat screenshots into an [Immich](https://immich.app) instance.
 
@@ -25,7 +25,7 @@ Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif
 VRChat (and this tool) only runs on Windows. Build the Windows executable (also when building from another platform):
 
 ```sh
-GOOS=windows go build -o vrc-screenshot-sync.exe .
+GOOS=windows go build -o vrcss.exe .
 ```
 
 Or run directly:
@@ -51,16 +51,16 @@ The instance URL may be given with or without the `/api` suffix; it is normalize
 
 ```sh
 # Watch mode (default): upload new images in the default source directory as they appear
-IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrc-screenshot-sync
+IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrcss.exe
 
 # One-shot mass sync, then exit
-vrc-screenshot-sync --sync --instance-url http://192.168.1.10:2283 --api-key ...
+vrcss.exe --sync --instance-url http://192.168.1.10:2283 --api-key ...
 
 # Preview only, in either mode
-IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrc-screenshot-sync --dry-run
+IMMICH_URL=http://192.168.1.10:2283 IMMICH_API_KEY=... vrcss.exe --dry-run
 
 # Watch a custom directory
-vrc-screenshot-sync --source /path/to/screenshots --instance-url http://192.168.1.10:2283 --api-key ...
+vrcss.exe --source /path/to/screenshots --instance-url http://192.168.1.10:2283 --api-key ...
 ```
 
 In watch mode each candidate file prints one line (`would upload:` / `uploaded:`). In sync mode the first 25 files are printed (plus a count of the rest) and nothing is uploaded in dry-run mode.
