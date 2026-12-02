@@ -55,8 +55,7 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	return c.http.Do(req)
 }
 
-// BulkUploadCheck returns the set of file paths whose content already exists
-// in Immich (identified by checksum).
+// BulkUploadCheck returns the file paths already in Immich.
 func (c *Client) BulkUploadCheck(files []images.ImageFile) (map[string]bool, error) {
 	duplicates := make(map[string]bool)
 	const batchSize = 500

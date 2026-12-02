@@ -28,9 +28,7 @@ func IsImage(path string) bool {
 	return imageExtensions[strings.ToLower(filepath.Ext(path))]
 }
 
-// CollectImages walks dir recursively and returns every image file with a
-// sha1 checksum. Unreadable files are skipped (and reported on stderr) so the
-// rest of the sync can proceed.
+// CollectImages walks dir, returning every image file with its sha1 checksum.
 func CollectImages(dir string) ([]ImageFile, error) {
 	var files []ImageFile
 	var problems []error

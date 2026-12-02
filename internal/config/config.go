@@ -18,8 +18,7 @@ type Config struct {
 	Sync        bool
 }
 
-// Flags carries the raw command-line flag values. main populates Given from
-// flag.Visit so an unset flag never overrides the user config file.
+// Flags carries the raw flag values; Given is populated from flag.Visit.
 type Flags struct {
 	Source      string
 	InstanceURL string
@@ -30,8 +29,7 @@ type Flags struct {
 	Given       map[string]bool
 }
 
-// fileConfig is the on-disk shape. Pointer fields distinguish "absent" from
-// an explicit "false".
+// fileConfig is the on-disk shape. Pointer fields = absent vs explicit "false".
 type fileConfig struct {
 	Source      string `json:"source"`
 	InstanceURL string `json:"instanceUrl"`
@@ -41,12 +39,7 @@ type fileConfig struct {
 	Sync        *bool  `json:"sync"`
 }
 
-// userConfigPath returns <user config dir>/vrcss/config.json. On Windows the
-// user config dir is %APPDATA%, so this resolves to
-// %APPDATA%\vrcss\config.json.
-
-// firstNonEmpty returns the first non-empty value, giving the config file
-// fallback only when the flag and environment are both unset.
+// firstNonEmpty: flag > env > file.
 func firstNonEmpty(flagSet bool, flagVal, envVal, fileVal string) string {
 	if flagSet {
 		return flagVal
@@ -57,6 +50,7 @@ func firstNonEmpty(flagSet bool, flagVal, envVal, fileVal string) string {
 	return fileVal
 }
 
+// userConfigPath returns <user config dir>/vrcss/config.json.
 func userConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -80,9 +74,7 @@ func loadUserConfig(path string) (fileConfig, error) {
 	return fc, nil
 }
 
-// LoadConfig resolves every setting from the most specific source first:
-// CLI flag > environment variable > user config file > built-in default.
-// The user config file is optional; a missing file is silently skipped.
+// LoadConfig resolves settings: flag > env > config file > default.
 func LoadConfig(f Flags) (Config, error) {
 	fc := fileConfig{}
 	if path, err := userConfigPath(); err == nil {
@@ -157,8 +149,7 @@ func LoadConfig(f Flags) (Config, error) {
 	}, nil
 }
 
-// normalizeAPIURL accepts either the server root or the API root and always
-// returns the /api root used by the Immich REST API.
+// normalizeAPIURL appends /api if missing.
 func normalizeAPIURL(raw string) string {
 	u := strings.TrimRight(raw, "/")
 	if !strings.HasSuffix(u, "/api") {

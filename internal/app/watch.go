@@ -14,8 +14,7 @@ import (
 	"mio9/vrc-screenshot-sync/internal/immich"
 )
 
-// Watch watches the source directory and uploads new images as they appear.
-// It runs until Ctrl+C (or another interrupt).
+// Watch uploads new images as they appear until Ctrl+C.
 func Watch(cfg config.Config) error {
 	w, err := fswatcher.New(
 		fswatcher.WithPath(cfg.Source,

@@ -10,8 +10,7 @@ import (
 	"mio9/vrc-screenshot-sync/internal/immich"
 )
 
-// Sync runs the one-shot mass sync: scan, check which files are already in
-// Immich (by checksum), upload the missing ones and exit.
+// Sync runs the one-shot mass sync: scan, check, upload missing, exit.
 func Sync(cfg config.Config) error {
 	fmt.Printf("scanning %s ...\n", cfg.Source)
 	files, err := images.CollectImages(cfg.Source)
@@ -68,14 +67,13 @@ func Sync(cfg config.Config) error {
 	return nil
 }
 
-// FileError is a single failed upload.
+// FileError is one failed upload.
 type FileError struct {
 	Path string
 	Err  error
 }
 
-// SyncFiles uploads files to Immich with at most concurrency in flight.
-// It returns one FileError per failed upload.
+// SyncFiles uploads with at most concurrency in flight; returns one FileError per failure.
 func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int) []FileError {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
