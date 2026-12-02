@@ -59,9 +59,7 @@ func (a *App) snapshot() snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	log := make([]string, 0, len(a.log))
-	for i, m := range a.log {
-		log = append(log, fmt.Sprintf("%2d. %s", i+1, m))
-	}
+	log = append(log, a.log...)
 	return snapshot{
 		source: a.source, instanceURL: a.instanceURL, apiKey: a.apiKey,
 		concurrencyText: a.concurrency, dryRun: a.dryRun,
@@ -227,7 +225,7 @@ func logView(s snapshot) gui.View {
 		ID:     "log",
 		Items:  s.log,
 		Height: 150,
-		Sizing: gui.FillFit,
+		Sizing: gui.FillFixed,
 	})
 }
 
