@@ -9,10 +9,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-gui-org/go-gui/gui"
-	"github.com/go-gui-org/go-gui/gui/backend"
 	"mio9/vrc-photo-sync/internal/app"
 	"mio9/vrc-photo-sync/internal/config"
+
+	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend"
 )
 
 const maxLogLines = 60
@@ -231,7 +232,7 @@ func Run(cfg config.Config, startupErr error) error {
 		app.gpClientSecret = gp.ClientSecret
 		app.gpRefreshToken = gp.RefreshToken
 	}
-	w := gui.SimpleWindow("VRC Photo Sync", 800, 680, app, func(w *gui.Window) {
+	w := gui.SimpleWindow("VRC Photo Sync", 420, 680, app, func(w *gui.Window) {
 		app.window = w
 		w.SetView(app.view)
 	})
@@ -278,8 +279,9 @@ func logView(s snapshot) gui.View {
 
 func configSection(s snapshot, a *App) gui.View {
 	fields := []gui.View{
-		fieldRow("Backend:", gui.Select(gui.SelectCfg{
+		gui.Select(gui.SelectCfg{
 			ID:       "backend",
+			Label:    "Backend",
 			Selected: []string{s.backend},
 			Options: []gui.SelectOption{
 				gui.NewSelectOption("Immich", config.BackendImmich),
@@ -291,21 +293,23 @@ func configSection(s snapshot, a *App) gui.View {
 					a.setBackend(values[0])
 				}
 			},
-		})),
+		}),
 	}
 	if s.backend == config.BackendGPhoto {
 		fields = append(fields,
-			fieldRow("Client ID:", gui.Input(gui.InputCfg{
+			gui.Input(gui.InputCfg{
 				ID:          "gp-client-id",
+				Label:       "Client ID",
 				Text:        s.gpClientID,
 				Placeholder: "OAuth client id",
 				Sizing:      gui.FillFit,
 				OnTextChanged: func(v string, _ gui.EventCtx) {
 					a.setGPClientID(v)
 				},
-			})),
-			fieldRow("Client secret:", gui.Input(gui.InputCfg{
+			}),
+			gui.Input(gui.InputCfg{
 				ID:          "gp-client-secret",
+				Label:       "Client secret",
 				Text:        s.gpClientSecret,
 				IsPassword:  true,
 				Placeholder: "OAuth client secret",
@@ -313,9 +317,10 @@ func configSection(s snapshot, a *App) gui.View {
 				OnTextChanged: func(v string, _ gui.EventCtx) {
 					a.setGPClientSecret(v)
 				},
-			})),
-			fieldRow("Refresh token:", gui.Input(gui.InputCfg{
+			}),
+			gui.Input(gui.InputCfg{
 				ID:          "gp-refresh-token",
+				Label:       "Refresh token",
 				Text:        s.gpRefreshToken,
 				IsPassword:  true,
 				Placeholder: "OAuth refresh token",
@@ -323,21 +328,23 @@ func configSection(s snapshot, a *App) gui.View {
 				OnTextChanged: func(v string, _ gui.EventCtx) {
 					a.setGPRefreshToken(v)
 				},
-			})),
+			}),
 		)
 	} else {
 		fields = append(fields,
-			fieldRow("Instance URL:", gui.Input(gui.InputCfg{
+			gui.Input(gui.InputCfg{
 				ID:          "instance-url",
+				Label:       "Instance URL",
 				Text:        s.instanceURL,
 				Placeholder: "http://192.168.1.10:2283",
 				Sizing:      gui.FillFit,
 				OnTextChanged: func(v string, _ gui.EventCtx) {
 					a.setInstanceURL(v)
 				},
-			})),
-			fieldRow("API key:", gui.Input(gui.InputCfg{
+			}),
+			gui.Input(gui.InputCfg{
 				ID:          "api-key",
+				Label:       "API key",
 				Text:        s.apiKey,
 				IsPassword:  true,
 				Placeholder: "API key",
@@ -345,28 +352,30 @@ func configSection(s snapshot, a *App) gui.View {
 				OnTextChanged: func(v string, _ gui.EventCtx) {
 					a.setAPIKey(v)
 				},
-			})),
+			}),
 		)
 	}
 	fields = append(fields,
-		fieldRow("Source:", gui.Input(gui.InputCfg{
+		gui.Input(gui.InputCfg{
 			ID:          "source",
+			Label:       "Source",
 			Text:        s.source,
 			Placeholder: `C:\Users\You\Pictures\VRChat`,
 			Sizing:      gui.FillFit,
 			OnTextChanged: func(v string, _ gui.EventCtx) {
 				a.setSource(v)
 			},
-		})),
-		fieldRow("Concurrency:", gui.Input(gui.InputCfg{
+		}),
+		gui.Input(gui.InputCfg{
 			ID:          "concurrency",
+			Label:       "Concurrency",
 			Text:        s.concurrencyText,
 			Placeholder: "4",
 			Sizing:      gui.FillFit,
 			OnTextChanged: func(v string, _ gui.EventCtx) {
 				a.setConcurrency(v)
 			},
-		})),
+		}),
 	)
 	return gui.Column(gui.ContainerCfg{
 		Sizing:  gui.FillFit,
@@ -374,18 +383,6 @@ func configSection(s snapshot, a *App) gui.View {
 		Content: append(fields, gui.LabeledToggle("dry-run", "Dry run — preview only, do not upload", s.dryRun, func(_ gui.EventCtx) {
 			a.toggleDryRun()
 		})),
-	})
-}
-
-// fieldRow is one labeled row: fixed-width label, fill-width field.
-func fieldRow(label string, field gui.View) gui.View {
-	return gui.Row(gui.ContainerCfg{
-		Sizing:  gui.FillFit,
-		Spacing: gui.SpacingSmall,
-		Content: []gui.View{
-			gui.Text(gui.TextCfg{Text: label, MinWidth: 110, Sizing: gui.FixedFixed}),
-			field,
-		},
 	})
 }
 
