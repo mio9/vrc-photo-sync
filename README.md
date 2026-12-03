@@ -20,6 +20,9 @@ vrcps-cli.exe --dry-run     # preview uploads without sending anything
 vrcps-cli.exe --help        # More options, full help list
 ```
 
+> [!NOTE]
+> `vrcps-cli.exe` can also be double-clicked, but an empty console window will show up (the CLI build keeps the console subsystem). For a clean double-click experience download and use `vrcps.exe`.
+
 - **Watch mode (default)** — recursively watches the source directory and uploads each new image as it appears (hidden files and directories are skipped).
 - **Sync mode (`--sync`)** — scans everything, drops images Immich already has (by SHA1 checksum), uploads the missing ones in parallel, then exits.
 - **UI mode** — a native [go-gui](https://github.com/go-gui-org/go-gui) window with the config, a live log, a one-shot full-sync button and quit; the watcher keeps running in the background.
