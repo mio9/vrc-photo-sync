@@ -7,11 +7,11 @@ A small Windows app that syncs VRChat photos into supported photo storage backen
 
 ## Usage
 
-Double-click `vrps.exe`  — or run it from the CLI. Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif`, `.bmp` (case-insensitive) (non png are added for convenient fallback purpose only).
+Double-click `vrcps.exe`  — or run it from the CLI. Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif`, `.bmp` (case-insensitive) (non png are added for convenient fallback purpose only).
 ```sh
-vrps.exe               # UI: double-click, no arguments
-vrps.exe --sync        # one-shot mass sync, then exit
-vrps.exe --dry-run     # preview uploads without sending anything
+vrcps.exe               # UI: double-click, no arguments
+vrcps.exe --sync        # one-shot mass sync, then exit
+vrcps.exe --dry-run     # preview uploads without sending anything
 ```
 
 - **Watch mode (default)** — recursively watches the source directory and uploads each new image as it appears (hidden files and directories are skipped).
@@ -97,5 +97,5 @@ go test ./...
 - Go 1.27+.
 - Layout: `main.go` (flags, dispatch) → `internal/{config,images,immich,googlephotos,app,ui}`. `internal/ui` (go-gui) opens when no arguments are passed; flags select CLI mode.
 - Watch mode uses [`sgtdi/fswatcher/v2`](https://github.com/sgtdi/fswatcher) (recursive, 500ms cooldown); sync mode reuses the same path over a recursive scan. Files are checked with Immich by SHA1 (`bulk-upload-check`, batches of 500); Google Photos receives the same set (uploads → `mediaItems:batchCreate`, serial, 50 per call).
-- Windows binary: `GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o vrps.exe .` — `-H windowsgui` makes it a GUI-subsystem app (no console on double-click; CLI re-allocates a console at startup to keep output and Ctrl+C). Plain builds without the flag still work — UI mode hides the console at startup.
+- Windows binary: `./build.sh` (GUI-subsystem, no console on double-click; CLI re-allocates a console at startup to keep output and Ctrl+C) or `./build.sh cli` (console build, e.g. `vrcps-cli.exe`). Plain `go build` without the flag still works — UI mode hides the console at startup.
 - App is Windows-only (VRChat); builds cross-compile from any host.
