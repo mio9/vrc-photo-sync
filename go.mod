@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/go-gui-org/go-gui v0.101.0
 	github.com/sgtdi/fswatcher/v2 v2.0.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -21,6 +22,5 @@ require (
 	github.com/yuin/goldmark v1.8.7 // indirect
 	github.com/yuin/goldmark-emoji v1.0.6 // indirect
 	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

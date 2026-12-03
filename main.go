@@ -29,6 +29,7 @@ func main() {
 		uiMode()
 		return
 	}
+	allocConsole()
 	t := config.Flags{
 		Source:      *source,
 		InstanceURL: *instanceURL,
@@ -50,6 +51,7 @@ func main() {
 }
 
 func uiMode() {
+	hideConsole()
 	cfg, resolveErr := config.Resolve(config.Flags{})
 	var startupErr error
 	if resolveErr != nil {

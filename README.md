@@ -39,8 +39,10 @@ On Immich servers older than v1.138.0 the `asset.upload` permission does not exi
 VRChat (and this tool) only runs on Windows. Build the Windows executable (also when building from another platform):
 
 ```sh
-GOOS=windows GOARCH=amd64 go build -o vrcss.exe .
+GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o vrcss.exe .
 ```
+
+The `-H windowsgui` flag makes the binary a Windows GUI-subsystem app: double-clicking `vrcss.exe` shows only the app window, with no console window created at all. CLI mode (any flags) re-allocates a console at startup so the window closes with the app and existing output and Ctrl+C behavior are unchanged. Built without the flag, a plain console-mode binary still works — UI mode hides the console window at startup (brief flash possible).
 
 Or run directly:
 
