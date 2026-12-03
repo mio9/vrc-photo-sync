@@ -326,3 +326,84 @@ func TestGooglePhotosOnlyValid(t *testing.T) {
 		t.Error("immich should be absent")
 	}
 }
+
+func TestBackendFlagWins(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Both backends configured; explicit flag must pick one.
+	writeConfig(t, tmp, `{"source":"`+src+`","instanceUrl":"http://file:2283","apiKey":"file-key","googlePhotos":{"clientId":"file-id","clientSecret":"file-secret","refreshToken":"file-token"}}`)
+
+	cfg, err := LoadConfig(Flags{
+		Backend: "gphoto",
+		Given:   map[string]bool{"backend": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Backend != BackendGPhoto {
+		t.Errorf("backend = %q, want gphoto", cfg.Backend)
+	}
+}
+
+func TestBackendAutoDetect(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Only Google Photos configured -> gphoto.
+	cfg, err := LoadConfig(Flags{
+		Source:                   src,
+		GooglePhotosClientID:     "id",
+		GooglePhotosClientSecret: "secret",
+		GooglePhotosRefreshToken: "token",
+		Given: map[string]bool{
+			"source":                      true,
+			"google-photos-client-id":     true,
+			"google-photos-client-secret": true,
+			"google-photos-refresh-token": true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Backend != BackendGPhoto {
+		t.Errorf("backend = %q, want gphoto", cfg.Backend)
+	}
+
+	// Only Immich configured -> immich.
+	cfg, err = LoadConfig(Flags{
+		Source:      src,
+		InstanceURL: "http://flag:2283",
+		APIKey:      "flag-key",
+		Given:       map[string]bool{"source": true, "instance-url": true, "api-key": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Backend != BackendImmich {
+		t.Errorf("backend = %q, want immich", cfg.Backend)
+	}
+}
+
+func TestUnknownBackend(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadConfig(Flags{
+		Backend: "bogus",
+		Source:  src,
+		Given:   map[string]bool{"backend": true, "source": true},
+	})
+	if err == nil {
+		t.Fatal("expected error for unknown backend")
+	}
+	if !strings.Contains(err.Error(), "unknown backend") {
+		t.Errorf("error %q should mention unknown backend", err)
+	}
+}

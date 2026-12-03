@@ -5,9 +5,10 @@ A thing that syncs VRChat photos into supported photo storage backend
 
 ## Usage
 
+### For normal person
+
 Download distribution from release (later)
 
-### For normal person
 Double-click `vrcps.exe`  — or run it from the CLI. Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif`, `.bmp` (case-insensitive) (non png are added for convenient fallback purpose only).
 
 ### For CLI gangs
@@ -16,7 +17,7 @@ Download vrcps-cli.exe
 vrcps-cli.exe               # UI: double-click, no arguments
 vrcps-cli.exe --sync        # one-shot mass sync, then exit
 vrcps-cli.exe --dry-run     # preview uploads without sending anything
-vrcps-cli.exe 
+vrcps-cli.exe --help        # More options, full help list
 ```
 
 - **Watch mode (default)** — recursively watches the source directory and uploads each new image as it appears (hidden files and directories are skipped).
@@ -52,10 +53,11 @@ The app exchanges the refresh token for an access token automatically (cached in
 
 ## Configuration
 
-At least one destination is required — Immich and/or Google Photos. In sync mode, either or both destinations receive the missing files.
+One destination is used per run: Immich or Google Photos. The backend is selected with `--backend` or the `BACKEND` environment variable, the `backend` key in the user config file, or the backend dropdown in the UI. When no backend is configured, Immich wins if set; otherwise Google Photos.
 
 | Flag                            | Environment variable          | Default             | Description                                          |
 | ------------------------------ | --------------------------- | ------------------ | ---------------------------------------------------- |
+| `--backend`                    | `BACKEND`                      | —                   | Which backend to use: `immich` or `gphoto`           |
 | `--source`                      | —                             | `~/Pictures/VRChat` | Directory to watch or scan (recursive)               |
 | `--instance-url`                | `IMMICH_URL`                  | —                   | Immich instance URL, e.g. `http://192.168.1.10:2283` |
 | `--api-key`                     | `IMMICH_API_KEY`              | —                   | Immich API key                                       |
@@ -77,6 +79,7 @@ Optional JSON — every setting can live here instead of (or as a baseline for) 
 
 ```json
 {
+  "backend": "immich",
   "source": "C:\\Users\\<user>\\Pictures\\VRChat",
   "instanceUrl": "http://192.168.1.10:2283",
   "apiKey": "my-api-key",

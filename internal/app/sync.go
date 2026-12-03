@@ -44,7 +44,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 	var toUpload []images.ImageFile
 	var failures []FileError
 
-	if cfg.InstanceURL != "" {
+	if cfg.Backend == config.BackendImmich {
 		client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
 
 		onStatus("checking which images are already uploaded ...")
@@ -73,7 +73,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 		return nil
 	}
 
-	if cfg.GooglePhotos != nil {
+	if cfg.Backend == config.BackendGPhoto && cfg.GooglePhotos != nil {
 		gp := googlephotos.NewClient(cfg.GooglePhotos.ClientID, cfg.GooglePhotos.ClientSecret, cfg.GooglePhotos.RefreshToken)
 		gpFailures := gp.UploadBatch(context.Background(), toUpload, cfg.Concurrency)
 		for _, f := range gpFailures {

@@ -81,7 +81,7 @@ func handleWatchEvent(cfg config.Config, path string, onStatus func(string)) {
 	}
 
 	immichDone := false
-	if cfg.InstanceURL != "" {
+	if cfg.Backend == config.BackendImmich {
 		client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
 		duplicates, err := client.BulkUploadCheck([]images.ImageFile{file})
 		if err != nil {
@@ -97,7 +97,7 @@ func handleWatchEvent(cfg config.Config, path string, onStatus func(string)) {
 		}
 		immichDone = true
 	}
-	if cfg.GooglePhotos != nil {
+	if cfg.Backend == config.BackendGPhoto && cfg.GooglePhotos != nil {
 		gp := googlephotos.NewClient(cfg.GooglePhotos.ClientID, cfg.GooglePhotos.ClientSecret, cfg.GooglePhotos.RefreshToken)
 		if err := gp.Upload(context.Background(), file); err != nil {
 			onStatus(fmt.Sprintf("FAILED: %s: %v (Google Photos)", path, err))

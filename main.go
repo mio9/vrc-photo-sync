@@ -12,6 +12,7 @@ import (
 
 func main() {
 	var (
+		backend        = flag.String("backend", "", "upload backend: immich or gphoto (default: immich if configured, else google photos)")
 		source         = flag.String("source", "", `directory to scan (default: Pictures\VRChat in the user profile)`)
 		instanceURL    = flag.String("instance-url", "", "Immich instance URL, e.g. http://192.168.1.10:2283 (default: $IMMICH_URL, then the user config file)")
 		apiKey         = flag.String("api-key", "", "Immich API key (default: $IMMICH_API_KEY, then the user config file)")
@@ -34,6 +35,7 @@ func main() {
 	}
 	allocConsole()
 	t := config.Flags{
+		Backend:                  *backend,
 		Source:                   *source,
 		InstanceURL:              *instanceURL,
 		APIKey:                   *apiKey,

@@ -10,6 +10,7 @@ import (
 )
 
 type Config struct {
+	Backend      string
 	Source       string
 	InstanceURL  string
 	APIKey       string
@@ -18,6 +19,12 @@ type Config struct {
 	Sync         bool
 	GooglePhotos *GooglePhotosConfig
 }
+
+// Backend identifiers.
+const (
+	BackendImmich = "immich"
+	BackendGPhoto = "gphoto"
+)
 
 // GooglePhotosConfig is the Google Photos destination; nil = disabled.
 type GooglePhotosConfig struct {
@@ -28,6 +35,7 @@ type GooglePhotosConfig struct {
 
 // Flags carries the raw flag values; Given is populated from flag.Visit.
 type Flags struct {
+	Backend                  string
 	Source                   string
 	InstanceURL              string
 	APIKey                   string
@@ -42,6 +50,7 @@ type Flags struct {
 
 // fileConfig is the on-disk shape. Pointer fields = absent vs explicit "false".
 type fileConfig struct {
+	Backend     string `json:"backend"`
 	Source      string `json:"source"`
 	InstanceURL string `json:"instanceUrl"`
 	APIKey      string `json:"apiKey"`
@@ -97,7 +106,7 @@ func loadUserConfig(path string) (fileConfig, error) {
 
 // SetEdit writes the UI-editable fields to the user config file,
 // preserving any other keys.
-func SetEdit(path string, source, instanceURL, apiKey string, concurrency int, dryRun bool) error {
+func SetEdit(path, backend, source, instanceURL, apiKey string, googlePhotos *GooglePhotosConfig, concurrency int, dryRun bool) error {
 	cfg := map[string]any{}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -108,11 +117,21 @@ func SetEdit(path string, source, instanceURL, apiKey string, concurrency int, d
 		return fmt.Errorf("cannot parse config file %s: %w", path, err)
 	}
 
+	cfg["backend"] = backend
 	cfg["source"] = source
 	cfg["instanceUrl"] = instanceURL
 	cfg["apiKey"] = apiKey
 	cfg["concurrency"] = concurrency
 	cfg["dryRun"] = dryRun
+	if googlePhotos != nil {
+		cfg["googlePhotos"] = map[string]string{
+			"clientId":     googlePhotos.ClientID,
+			"clientSecret": googlePhotos.ClientSecret,
+			"refreshToken": googlePhotos.RefreshToken,
+		}
+	} else {
+		delete(cfg, "googlePhotos")
+	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -168,6 +187,17 @@ func Resolve(f Flags) (Config, error) {
 		syncMode = *fc.Sync
 	}
 
+	backend := ""
+	if f.Given["backend"] {
+		backend = strings.ToLower(strings.TrimSpace(f.Backend))
+	}
+	if backend == "" {
+		backend = strings.ToLower(strings.TrimSpace(os.Getenv("BACKEND")))
+	}
+	if backend == "" {
+		backend = strings.ToLower(strings.TrimSpace(fc.Backend))
+	}
+
 	gp := &GooglePhotosConfig{
 		ClientID:     firstNonEmpty(f.Given["google-photos-client-id"], f.GooglePhotosClientID, os.Getenv("GOOGLE_PHOTOS_CLIENT_ID"), fc.GooglePhotos.ClientID),
 		ClientSecret: firstNonEmpty(f.Given["google-photos-client-secret"], f.GooglePhotosClientSecret, os.Getenv("GOOGLE_PHOTOS_CLIENT_SECRET"), fc.GooglePhotos.ClientSecret),
@@ -178,7 +208,22 @@ func Resolve(f Flags) (Config, error) {
 		googlePhotos = gp
 	}
 
+	immichSet := firstNonEmpty(f.Given["instance-url"], f.InstanceURL, os.Getenv("IMMICH_URL"), fc.InstanceURL) != "" ||
+		firstNonEmpty(f.Given["api-key"], f.APIKey, os.Getenv("IMMICH_API_KEY"), fc.APIKey) != ""
+	if backend == "" {
+		// Default: immich wins when set (previous primary backend);
+		// otherwise Google Photos; otherwise immich and let validation report it.
+		if immichSet {
+			backend = BackendImmich
+		} else if googlePhotos != nil {
+			backend = BackendGPhoto
+		} else {
+			backend = BackendImmich
+		}
+	}
+
 	return Config{
+		Backend:      backend,
 		Source:       source,
 		InstanceURL:  NormalizeAPIURL(firstNonEmpty(f.Given["instance-url"], f.InstanceURL, os.Getenv("IMMICH_URL"), fc.InstanceURL)),
 		APIKey:       firstNonEmpty(f.Given["api-key"], f.APIKey, os.Getenv("IMMICH_API_KEY"), fc.APIKey),
@@ -191,6 +236,9 @@ func Resolve(f Flags) (Config, error) {
 
 // Validate checks that the config is usable.
 func Validate(cfg Config) error {
+	if cfg.Backend != BackendImmich && cfg.Backend != BackendGPhoto {
+		return fmt.Errorf("unknown backend %q (want %q or %q)", cfg.Backend, BackendImmich, BackendGPhoto)
+	}
 	if cfg.Source == "" {
 		return fmt.Errorf("cannot determine source directory: pass --source or set source in the user config file")
 	}
@@ -202,29 +250,34 @@ func Validate(cfg Config) error {
 		return fmt.Errorf("source %q is not a directory", cfg.Source)
 	}
 	immichSet := cfg.InstanceURL != "" || cfg.APIKey != ""
-	if immichSet && (cfg.InstanceURL == "" || cfg.APIKey == "") {
+	switch cfg.Backend {
+	case BackendImmich:
+		if !immichSet && cfg.GooglePhotos == nil {
+			return fmt.Errorf("no upload backend configured: pass --backend immich with --instance-url/--api-key (or set them in the config file), or --backend gphoto with --google-photos-*")
+		}
 		if cfg.InstanceURL == "" {
 			return fmt.Errorf("instance URL missing: pass --instance-url, set IMMICH_URL, or set instanceUrl in the user config file")
 		}
-		return fmt.Errorf("API key missing: pass --api-key, set IMMICH_API_KEY, or set apiKey in the user config file")
-	}
-	if gp := cfg.GooglePhotos; gp != nil {
+		if cfg.APIKey == "" {
+			return fmt.Errorf("API key missing: pass --api-key, set IMMICH_API_KEY, or set apiKey in the user config file")
+		}
+	case BackendGPhoto:
+		if cfg.GooglePhotos == nil {
+			return fmt.Errorf("googlePhotos missing: set --google-photos-client-id/--google-photos-client-secret/--google-photos-refresh-token, GOOGLE_PHOTOS_*, or the googlePhotos block in the user config file")
+		}
 		missing := []string{}
-		if gp.ClientID == "" {
+		if cfg.GooglePhotos.ClientID == "" {
 			missing = append(missing, "clientId")
 		}
-		if gp.ClientSecret == "" {
+		if cfg.GooglePhotos.ClientSecret == "" {
 			missing = append(missing, "clientSecret")
 		}
-		if gp.RefreshToken == "" {
+		if cfg.GooglePhotos.RefreshToken == "" {
 			missing = append(missing, "refreshToken")
 		}
 		if len(missing) > 0 {
 			return fmt.Errorf("googlePhotos incomplete: missing %s (pass --google-photos-*, set GOOGLE_PHOTOS_*, or set the googlePhotos block in the user config file)", strings.Join(missing, ", "))
 		}
-	}
-	if !immichSet && cfg.GooglePhotos == nil {
-		return fmt.Errorf("no upload backend configured: pass --instance-url/--api-key (Immich) or --google-photos-* (Google Photos), or set them in the user config file")
 	}
 	if cfg.Concurrency < 1 {
 		return fmt.Errorf("concurrency must be >= 1 (set --concurrency or the config file)")
