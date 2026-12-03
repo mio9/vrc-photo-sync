@@ -20,17 +20,18 @@ const maxLogLines = 60
 // App is the typed window state. Fields are guarded by mu; the view
 // reads a snapshot each frame.
 type App struct {
-	mu          sync.Mutex
-	window      *gui.Window
-	bootSource  string
-	source      string
-	instanceURL string
-	apiKey      string
-	concurrency string
-	dryRun      bool
-	status      string
-	log         []string
-	syncRunning bool
+	mu           sync.Mutex
+	window       *gui.Window
+	bootSource   string
+	source       string
+	instanceURL  string
+	apiKey       string
+	concurrency  string
+	dryRun       bool
+	status       string
+	log          []string
+	syncRunning  bool
+	googlePhotos *config.GooglePhotosConfig
 }
 
 type snapshot struct {
@@ -76,11 +77,12 @@ func (a *App) cfg() config.Config {
 		n = 4
 	}
 	return config.Config{
-		Source:      s.source,
-		InstanceURL: config.NormalizeAPIURL(s.instanceURL),
-		APIKey:      s.apiKey,
-		Concurrency: n,
-		DryRun:      s.dryRun,
+		Source:       s.source,
+		InstanceURL:  config.NormalizeAPIURL(s.instanceURL),
+		APIKey:       s.apiKey,
+		Concurrency:  n,
+		DryRun:       s.dryRun,
+		GooglePhotos: a.googlePhotos,
 	}
 }
 
@@ -176,13 +178,14 @@ func (a *App) quit(ctx gui.EventCtx) {
 // surfaced in the window instead of aborting the launch.
 func Run(cfg config.Config, startupErr error) error {
 	app := &App{
-		bootSource:  cfg.Source,
-		source:      cfg.Source,
-		instanceURL: cfg.InstanceURL,
-		apiKey:      cfg.APIKey,
-		concurrency: strconv.Itoa(cfg.Concurrency),
-		dryRun:      cfg.DryRun,
-		status:      "Watching for new images…",
+		googlePhotos: cfg.GooglePhotos,
+		bootSource:   cfg.Source,
+		source:       cfg.Source,
+		instanceURL:  cfg.InstanceURL,
+		apiKey:       cfg.APIKey,
+		concurrency:  strconv.Itoa(cfg.Concurrency),
+		dryRun:       cfg.DryRun,
+		status:       "Watching for new images…",
 	}
 	w := gui.SimpleWindow("VRC Photo Sync", 800, 680, app, func(w *gui.Window) {
 		app.window = w

@@ -10,6 +10,7 @@ import (
 	"github.com/sgtdi/fswatcher/v2"
 
 	"mio9/vrc-photo-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/googlephotos"
 	"mio9/vrc-photo-sync/internal/images"
 	"mio9/vrc-photo-sync/internal/immich"
 )
@@ -79,18 +80,31 @@ func handleWatchEvent(cfg config.Config, path string, onStatus func(string)) {
 		return
 	}
 
-	client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
-	duplicates, err := client.BulkUploadCheck([]images.ImageFile{file})
-	if err != nil {
-		onStatus(fmt.Sprintf("error: duplicate check: %v", err))
-		return
+	immichDone := false
+	if cfg.InstanceURL != "" {
+		client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
+		duplicates, err := client.BulkUploadCheck([]images.ImageFile{file})
+		if err != nil {
+			onStatus(fmt.Sprintf("error: duplicate check: %v", err))
+			return
+		}
+		if duplicates[file.Path] {
+			return
+		}
+		if err := client.Upload(file); err != nil {
+			onStatus(fmt.Sprintf("FAILED: %s: %v", path, err))
+			return
+		}
+		immichDone = true
 	}
-	if duplicates[file.Path] {
-		return
+	if cfg.GooglePhotos != nil {
+		gp := googlephotos.NewClient(cfg.GooglePhotos.ClientID, cfg.GooglePhotos.ClientSecret, cfg.GooglePhotos.RefreshToken)
+		if err := gp.Upload(context.Background(), file); err != nil {
+			onStatus(fmt.Sprintf("FAILED: %s: %v (Google Photos)", path, err))
+			return
+		}
 	}
-	if err := client.Upload(file); err != nil {
-		onStatus(fmt.Sprintf("FAILED: %s: %v", path, err))
-		return
+	if immichDone {
+		onStatus(fmt.Sprintf("  uploaded: %s", path))
 	}
-	onStatus(fmt.Sprintf("  uploaded: %s", path))
 }

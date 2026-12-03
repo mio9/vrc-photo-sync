@@ -16,6 +16,9 @@ func setup(t *testing.T) (tmp string) {
 	t.Setenv("APPDATA", tmp)
 	t.Setenv("IMMICH_URL", "")
 	t.Setenv("IMMICH_API_KEY", "")
+	t.Setenv("GOOGLE_PHOTOS_CLIENT_ID", "")
+	t.Setenv("GOOGLE_PHOTOS_CLIENT_SECRET", "")
+	t.Setenv("GOOGLE_PHOTOS_REFRESH_TOKEN", "")
 	return tmp
 }
 
@@ -191,9 +194,135 @@ func TestMissingInstanceURL(t *testing.T) {
 
 	_, err := LoadConfig(Flags{Given: map[string]bool{}})
 	if err == nil {
-		t.Fatal("expected error when instance URL is missing")
+		t.Fatal("expected error when no backend is configured")
 	}
-	if !strings.Contains(err.Error(), "instance URL missing") {
-		t.Errorf("error %q should say instance URL missing", err)
+	if !strings.Contains(err.Error(), "no upload backend configured") {
+		t.Errorf("error %q should say no upload backend configured", err)
+	}
+}
+
+func TestGooglePhotosPrecedence(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, tmp, `{"source":"`+src+`","instanceUrl":"http://file:2283","apiKey":"file-key","googlePhotos":{"clientId":"file-id","clientSecret":"file-secret","refreshToken":"file-token"}}`)
+	t.Setenv("GOOGLE_PHOTOS_CLIENT_ID", "env-id")
+
+	cfg, err := LoadConfig(Flags{
+		Given: map[string]bool{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GooglePhotos == nil {
+		t.Fatal("googlePhotos = nil, want configured")
+	}
+	if cfg.GooglePhotos.ClientID != "env-id" {
+		t.Errorf("clientId = %q, want env value", cfg.GooglePhotos.ClientID)
+	}
+	if cfg.GooglePhotos.ClientSecret != "file-secret" {
+		t.Errorf("clientSecret = %q, want file value", cfg.GooglePhotos.ClientSecret)
+	}
+	if cfg.GooglePhotos.RefreshToken != "file-token" {
+		t.Errorf("refreshToken = %q, want file value", cfg.GooglePhotos.RefreshToken)
+	}
+}
+
+func TestGooglePhotosFlagBeatsEnvAndFile(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, tmp, `{"source":"`+src+`","instanceUrl":"http://file:2283","apiKey":"file-key","googlePhotos":{"clientId":"file-id","clientSecret":"file-secret","refreshToken":"file-token"}}`)
+	t.Setenv("GOOGLE_PHOTOS_CLIENT_ID", "env-id")
+
+	cfg, err := LoadConfig(Flags{
+		GooglePhotosClientID:     "flag-id",
+		GooglePhotosClientSecret: "file-secret-wins",
+		Given:                    map[string]bool{"google-photos-client-id": true, "google-photos-client-secret": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GooglePhotos.ClientID != "flag-id" {
+		t.Errorf("clientId = %q, want flag value", cfg.GooglePhotos.ClientID)
+	}
+	if cfg.GooglePhotos.ClientSecret != "file-secret-wins" {
+		t.Errorf("clientSecret = %q, want flag value", cfg.GooglePhotos.ClientSecret)
+	}
+	if cfg.GooglePhotos.RefreshToken != "file-token" {
+		t.Errorf("refreshToken = %q, want file value", cfg.GooglePhotos.RefreshToken)
+	}
+}
+
+func TestGooglePhotosRequiredWhenSet(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := LoadConfig(Flags{
+		Source:               src,
+		GooglePhotosClientID: "flag-id",
+		Given:                map[string]bool{"source": true, "google-photos-client-id": true},
+	})
+	if err == nil {
+		t.Fatal("expected error for incomplete googlePhotos")
+	}
+	if !strings.Contains(err.Error(), "googlePhotos incomplete") {
+		t.Errorf("error %q should mention googlePhotos incomplete", err)
+	}
+}
+
+func TestNoBackendConfigured(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := LoadConfig(Flags{
+		Source: src,
+		Given:  map[string]bool{"source": true},
+	})
+	if err == nil {
+		t.Fatal("expected error when no backend is configured")
+	}
+	if !strings.Contains(err.Error(), "no upload backend configured") {
+		t.Errorf("error %q should say no upload backend configured", err)
+	}
+}
+
+func TestGooglePhotosOnlyValid(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadConfig(Flags{
+		Source:                   src,
+		GooglePhotosClientID:     "id",
+		GooglePhotosClientSecret: "secret",
+		GooglePhotosRefreshToken: "token",
+		Given: map[string]bool{
+			"source":                      true,
+			"google-photos-client-id":     true,
+			"google-photos-client-secret": true,
+			"google-photos-refresh-token": true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GooglePhotos == nil {
+		t.Error("googlePhotos = nil, want configured")
+	}
+	if cfg.InstanceURL != "" || cfg.APIKey != "" {
+		t.Error("immich should be absent")
 	}
 }

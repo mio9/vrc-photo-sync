@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"sync"
 
 	"mio9/vrc-photo-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/googlephotos"
 	"mio9/vrc-photo-sync/internal/images"
 	"mio9/vrc-photo-sync/internal/immich"
 )
@@ -39,27 +41,47 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 		return nil
 	}
 
-	client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
-
-	onStatus("checking which images are already uploaded ...")
-	duplicates, err := client.BulkUploadCheck(files)
-	if err != nil {
-		return fmt.Errorf("duplicate check: %w", err)
-	}
-
 	var toUpload []images.ImageFile
-	for _, f := range files {
-		if !duplicates[f.Path] {
-			toUpload = append(toUpload, f)
+	var failures []FileError
+
+	if cfg.InstanceURL != "" {
+		client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
+
+		onStatus("checking which images are already uploaded ...")
+		duplicates, err := client.BulkUploadCheck(files)
+		if err != nil {
+			return fmt.Errorf("duplicate check: %w", err)
 		}
+
+		for _, f := range files {
+			if !duplicates[f.Path] {
+				toUpload = append(toUpload, f)
+			}
+		}
+		onStatus(fmt.Sprintf("%d already in Immich, %d to upload", len(duplicates), len(toUpload)))
+		if len(toUpload) == 0 {
+			return nil
+		}
+
+		failures = SyncFiles(client, toUpload, cfg.Concurrency)
+		onStatus(fmt.Sprintf("Immich: uploaded %d, %d failed", len(toUpload)-len(failures), len(failures)))
+	} else {
+		toUpload = files
 	}
-	onStatus(fmt.Sprintf("%d already in Immich, %d to upload", len(duplicates), len(toUpload)))
+
 	if len(toUpload) == 0 {
 		return nil
 	}
 
-	failures := SyncFiles(client, toUpload, cfg.Concurrency)
-	onStatus(fmt.Sprintf("uploaded %d, %d failed", len(toUpload)-len(failures), len(failures)))
+	if cfg.GooglePhotos != nil {
+		gp := googlephotos.NewClient(cfg.GooglePhotos.ClientID, cfg.GooglePhotos.ClientSecret, cfg.GooglePhotos.RefreshToken)
+		gpFailures := gp.UploadBatch(context.Background(), toUpload, cfg.Concurrency)
+		for _, f := range gpFailures {
+			failures = append(failures, FileError{f.Path, f.Err})
+		}
+		onStatus(fmt.Sprintf("Google Photos: uploaded %d, %d failed", len(toUpload)-len(gpFailures), len(gpFailures)))
+	}
+
 	if len(failures) > 0 {
 		for _, f := range failures {
 			fmt.Fprintf(os.Stderr, "FAILED: %s: %v\n", f.Path, f.Err)
