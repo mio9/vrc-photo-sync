@@ -50,7 +50,7 @@ On Immich servers older than v1.138.0 the `asset.upload` permission does not exi
 
 Requires OAuth 2.0 client with the `photoslibrary.appendonly` scope.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Photos Library API**, configure the OAuth consent screen, and create an OAuth 2.0 client of type **Desktop app**.
+1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Photos Library API**, configure the OAuth consent screen, and create an OAuth 2.0 client of type **Desktop app**. While the consent screen is in **Testing** status (any non-approved app), only accounts added under **Test users** can sign in — add your own Google account there, or the sign-in fails with “Access blocked” / `access_denied`.
 2. In the UI, select **Google Photos** as the backend, paste the client ID and client secret, and press **Login with Google** — the browser opens Google's sign-in page (desktop-app OAuth flow with loopback redirect + PKCE) and the refresh token is stored automatically on success.
 3. CLI alternative: pass the client ID, secret and (optionally, from an [OAuth Playground](https://developers.google.com/oauthplayground) run) a refresh token via the flags, the `GOOGLE_PHOTOS_*` environment variables, or the `googlePhotos` config block.
 
