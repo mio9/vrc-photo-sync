@@ -234,7 +234,7 @@ func Run(cfg config.Config, startupErr error, version string) error {
 		app.gpClientSecret = gp.ClientSecret
 		app.gpRefreshToken = gp.RefreshToken
 	}
-	w := gui.SimpleWindow("VRC Photo Sync "+version, 420, 680, app, func(w *gui.Window) {
+	w := gui.SimpleWindow("VRC Photo Sync", 420, 680, app, func(w *gui.Window) {
 		app.window = w
 		w.SetView(app.view)
 	})
@@ -261,11 +261,12 @@ func (a *App) view(w *gui.Window) gui.View {
 		Padding: gui.NewPadding(16, 20, 16, 20),
 		Spacing: gui.SpacingSmall,
 		Content: []gui.View{
-			gui.Label("VRC Photo Sync "+a.version, gui.CurrentTheme().TextStyleDisplay),
+			gui.Label("VRC Photo Sync", gui.CurrentTheme().TextStyleDisplay),
 			gui.Text(gui.TextCfg{Text: s.status, Sizing: gui.FillFit, Mode: gui.TextModeWrap}),
 			logView(s),
 			configSection(s, a),
 			buttonRow(s, a),
+			gui.Label(a.version, gui.CurrentTheme().TextStyleSecondary),
 		},
 	})
 }
