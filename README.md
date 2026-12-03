@@ -104,15 +104,28 @@ Precedence (most specific wins): `CLI flag > environment variable > config file 
 
 ## Development
 
+### Build locally
+
+Requires Go 1.27+. From the repository root:
+
+```sh
+./build.sh        # builds both: vrcps.exe (GUI, no console on double-click) and vrcps-cli.exe (console)
+```
+
+Or with plain Go (cross-compiles from any host, since the app is Windows-only):
+
+```sh
+GOOS=windows GOARCH=amd64 go build -o vrcps.exe .
+```
+
 ```sh
 go build ./...
 go test ./...
 ```
 
-- Go 1.27+.
 - Layout: `main.go` (flags, dispatch) → `internal/{config,images,immich,googlephotos,app,ui}`. `internal/ui` (go-gui) opens when no arguments are passed; flags select CLI mode.
 - Watch mode uses [`sgtdi/fswatcher/v2`](https://github.com/sgtdi/fswatcher) (recursive, 500ms cooldown); sync mode reuses the same path over a recursive scan. Files are checked with Immich by SHA1 (`bulk-upload-check`, batches of 500); Google Photos receives the same set (uploads → `mediaItems:batchCreate`, serial, 50 per call).
-- Windows binary: `./build.sh` (GUI-subsystem, no console on double-click; CLI re-allocates a console at startup to keep output and Ctrl+C) or `./build.sh cli` (console build, e.g. `vrcps-cli.exe`). Plain `go build` without the flag still works — UI mode hides the console at startup.
+- Windows binaries: `./build.sh` builds both `vrcps.exe` (GUI-subsystem, no console on double-click) and `vrcps-cli.exe` (console; re-allocates a console at startup to keep output and Ctrl+C). Plain `go build` without the flag still works — UI mode hides the console at startup.
 - App is Windows-only (VRChat); builds cross-compile from any host.
 
 > This project is created for dogfooding purpose, and therefore has adapted extensive AI tooling, including but not limited to code quality check, automatic refactoring, feature research and prototyping, test writing, documentation, and other automation and housekeeping that otherwise requires lengthy hard labor.
