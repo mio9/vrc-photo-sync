@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync"
 
 	"mio9/vrc-photo-sync/internal/config"
@@ -84,7 +83,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 
 	if len(failures) > 0 {
 		for _, f := range failures {
-			fmt.Fprintf(os.Stderr, "FAILED: %s: %v\n", f.Path, f.Err)
+			onStatus(fmt.Sprintf("FAILED: %s: %v", f.Path, f.Err))
 		}
 		return fmt.Errorf("%d upload(s) failed", len(failures))
 	}
