@@ -18,6 +18,7 @@ vrcps-cli.exe               # UI: double-click, no arguments
 vrcps-cli.exe --sync        # one-shot mass sync, then exit
 vrcps-cli.exe --dry-run     # preview uploads without sending anything
 vrcps-cli.exe --help        # More options, full help list
+vrcps-cli.exe --version     # Print version and exit
 ```
 
 > [!NOTE]

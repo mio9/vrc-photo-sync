@@ -22,6 +22,7 @@ const maxLogLines = 60
 // reads a snapshot each frame.
 type App struct {
 	mu             sync.Mutex
+	version        string
 	window         *gui.Window
 	bootSource     string
 	backend        string
@@ -209,12 +210,13 @@ func (a *App) quit(ctx gui.EventCtx) {
 
 // Run takes the already-resolved config. startupErr, when non-nil, is
 // surfaced in the window instead of aborting the launch.
-func Run(cfg config.Config, startupErr error) error {
+func Run(cfg config.Config, startupErr error, version string) error {
 	backendName := cfg.Backend
 	if backendName == "" {
 		backendName = config.BackendImmich
 	}
 	app := &App{
+		version:        version,
 		backend:        backendName,
 		bootSource:     cfg.Source,
 		source:         cfg.Source,
@@ -232,7 +234,7 @@ func Run(cfg config.Config, startupErr error) error {
 		app.gpClientSecret = gp.ClientSecret
 		app.gpRefreshToken = gp.RefreshToken
 	}
-	w := gui.SimpleWindow("VRC Photo Sync", 420, 680, app, func(w *gui.Window) {
+	w := gui.SimpleWindow("VRC Photo Sync "+version, 420, 680, app, func(w *gui.Window) {
 		app.window = w
 		w.SetView(app.view)
 	})
@@ -259,7 +261,7 @@ func (a *App) view(w *gui.Window) gui.View {
 		Padding: gui.NewPadding(16, 20, 16, 20),
 		Spacing: gui.SpacingSmall,
 		Content: []gui.View{
-			gui.Label("VRC Photo Sync", gui.CurrentTheme().TextStyleDisplay),
+			gui.Label("VRC Photo Sync "+a.version, gui.CurrentTheme().TextStyleDisplay),
 			gui.Text(gui.TextCfg{Text: s.status, Sizing: gui.FillFit, Mode: gui.TextModeWrap}),
 			logView(s),
 			configSection(s, a),

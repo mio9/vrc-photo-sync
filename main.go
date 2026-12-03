@@ -4,11 +4,23 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"mio9/vrc-photo-sync/internal/app"
 	"mio9/vrc-photo-sync/internal/config"
 	"mio9/vrc-photo-sync/internal/ui"
 )
+
+// version is set at build time via -ldflags "-X main.version=..."; "dev" when not injected.
+var version = "dev"
+
+// versionString appends the current datetime to dev builds, which carry no release tag.
+func versionString() string {
+	if version != "dev" {
+		return version
+	}
+	return fmt.Sprintf("dev (%s)", time.Now().Format("2006-01-02 15:04:05"))
+}
 
 func main() {
 	var (
@@ -22,8 +34,14 @@ func main() {
 		gpClientID     = flag.String("google-photos-client-id", "", "Google Photos OAuth client id (default: $GOOGLE_PHOTOS_CLIENT_ID, then the user config file)")
 		gpClientSecret = flag.String("google-photos-client-secret", "", "Google Photos OAuth client secret (default: $GOOGLE_PHOTOS_CLIENT_SECRET, then the user config file)")
 		gpRefreshToken = flag.String("google-photos-refresh-token", "", "Google Photos OAuth refresh token (default: $GOOGLE_PHOTOS_REFRESH_TOKEN, then the user config file)")
+		showVersion    = flag.Bool("version", false, "print version and exit")
 	)
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("vrc-photo-sync", versionString())
+		return
+	}
 
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -67,7 +85,7 @@ func uiMode() {
 	} else {
 		startupErr = config.Validate(cfg)
 	}
-	if err := ui.Run(cfg, startupErr); err != nil {
+	if err := ui.Run(cfg, startupErr, versionString()); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
