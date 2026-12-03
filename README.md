@@ -40,6 +40,8 @@ The app calls `POST /assets` and `POST /assets/bulk-upload-check` — both requi
 
 On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; grant **`all`** instead.
 
+> Immich deployment tutorial is at https://docs.immich.app/overview/quick-start
+
 ### Google Photos
 
 Requires OAuth 2.0 client with the `photoslibrary.appendonly` scope.
@@ -72,7 +74,7 @@ The instance URL may be given with or without the `/api` suffix; it is normalize
 
 ### User config file
 
-Optional JSON — every setting can live here instead of (or as a baseline for) the flags.
+This config reads first, then env, then CLI options
 
 - **Windows**: `%APPDATA%\vrc-photo-sync\config.json`
 - **Linux (dev)**: `~/.config/vrc-photo-sync/config.json`
