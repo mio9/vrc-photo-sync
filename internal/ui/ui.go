@@ -5,12 +5,15 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 
 	"mio9/vrc-photo-sync/internal/app"
 	"mio9/vrc-photo-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/googlephotos"
 
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
@@ -34,6 +37,7 @@ type App struct {
 	gpRefreshToken string
 	concurrency    string
 	dryRun         bool
+	loggingIn      bool
 	status         string
 	log            []string
 	syncRunning    bool
@@ -49,6 +53,7 @@ type snapshot struct {
 	gpRefreshToken  string
 	concurrencyText string
 	dryRun          bool
+	loggingIn       bool
 	status          string
 	log             []string
 	syncRunning     bool
@@ -76,7 +81,8 @@ func (a *App) snapshot() snapshot {
 		backend: a.backend, source: a.source, instanceURL: a.instanceURL, apiKey: a.apiKey,
 		gpClientID: a.gpClientID, gpClientSecret: a.gpClientSecret, gpRefreshToken: a.gpRefreshToken,
 		concurrencyText: a.concurrency, dryRun: a.dryRun,
-		status: a.status, log: log, syncRunning: a.syncRunning,
+		loggingIn: a.loggingIn,
+		status:    a.status, log: log, syncRunning: a.syncRunning,
 	}
 }
 
@@ -130,7 +136,7 @@ func (a *App) setBackend(v string)        { a.mu.Lock(); a.backend = v; a.mu.Unl
 func (a *App) setSource(v string)         { a.mu.Lock(); a.source = v; a.mu.Unlock() }
 func (a *App) setGPClientID(v string)     { a.mu.Lock(); a.gpClientID = v; a.mu.Unlock() }
 func (a *App) setGPClientSecret(v string) { a.mu.Lock(); a.gpClientSecret = v; a.mu.Unlock() }
-func (a *App) setGPRefreshToken(v string) { a.mu.Lock(); a.gpRefreshToken = v; a.mu.Unlock() }
+func (a *App) setLoggingIn(v bool)        { a.mu.Lock(); a.loggingIn = v; a.mu.Unlock() }
 func (a *App) setInstanceURL(v string)    { a.mu.Lock(); a.instanceURL = v; a.mu.Unlock() }
 func (a *App) setAPIKey(v string)         { a.mu.Lock(); a.apiKey = v; a.mu.Unlock() }
 func (a *App) setConcurrency(v string)    { a.mu.Lock(); a.concurrency = v; a.mu.Unlock() }
@@ -170,6 +176,48 @@ func (a *App) saveSettings() {
 		note += " — source changes apply on restart"
 	}
 	a.push(note)
+}
+
+// startLogin runs Google's desktop-app OAuth flow in the background and stores
+// the refresh token it returns (sign-in replaces the old manual token paste).
+func (a *App) startLogin() {
+	s := a.snapshot()
+	if s.loggingIn {
+		return
+	}
+	id, secret := strings.TrimSpace(s.gpClientID), strings.TrimSpace(s.gpClientSecret)
+	if id == "" || secret == "" {
+		a.push("Login needs a Google Cloud OAuth 'Desktop app' Client ID and Client secret first")
+		return
+	}
+	a.setLoggingIn(true)
+	a.push("Opening Google sign-in in your browser…")
+	go func() {
+		defer a.setLoggingIn(false)
+		ctx, cancel := context.WithTimeout(context.Background(), googlephotos.LoginTimeout)
+		defer cancel()
+		token, err := googlephotos.Login(ctx, id, secret, openBrowser)
+		if err != nil {
+			a.push("Google sign-in failed: " + err.Error())
+			return
+		}
+		a.mu.Lock()
+		a.gpRefreshToken = token
+		a.mu.Unlock()
+		a.push("Signed in with Google.")
+		a.saveSettings()
+	}()
+}
+
+// openBrowser hands the consent URL to the user's default browser.
+func openBrowser(url string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	case "darwin":
+		return exec.Command("open", url).Start()
+	}
+	return exec.Command("xdg-open", url).Start()
 }
 
 func (a *App) askFullSync(ctx gui.EventCtx) {
@@ -299,6 +347,14 @@ func configSection(s snapshot, a *App) gui.View {
 		}),
 	}
 	if s.backend == config.BackendGPhoto {
+		loginLabel := "Login with Google"
+		if s.loggingIn {
+			loginLabel = "Signing in…"
+		}
+		signedIn := "Not signed in"
+		if s.gpRefreshToken != "" {
+			signedIn = "Signed in"
+		}
 		fields = append(fields,
 			gui.Input(gui.InputCfg{
 				ID:          "gp-client-id",
@@ -321,15 +377,17 @@ func configSection(s snapshot, a *App) gui.View {
 					a.setGPClientSecret(v)
 				},
 			}),
-			gui.Input(gui.InputCfg{
-				ID:          "gp-refresh-token",
-				Label:       "Refresh token",
-				Text:        s.gpRefreshToken,
-				IsPassword:  true,
-				Placeholder: "OAuth refresh token",
-				Sizing:      gui.FillFit,
-				OnTextChanged: func(v string, _ gui.EventCtx) {
-					a.setGPRefreshToken(v)
+			gui.Row(gui.ContainerCfg{
+				Sizing:  gui.FillFit,
+				Spacing: gui.SpacingSmall,
+				Content: []gui.View{
+					gui.Button(gui.ButtonCfg{
+						ID:       "gp-login",
+						Label:    loginLabel,
+						Disabled: s.loggingIn,
+						OnClick:  func(_ gui.EventCtx) { a.startLogin() },
+					}),
+					gui.Label(signedIn, gui.CurrentTheme().TextStyleSecondary),
 				},
 			}),
 		)
