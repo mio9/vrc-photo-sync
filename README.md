@@ -42,17 +42,28 @@ The app calls `POST /assets` and `POST /assets/bulk-upload-check` — both requi
 2. Grant it the **`asset.upload`** permission (and nothing else is needed).
 3. Copy the key (shown once) — pass it via `--api-key` or `IMMICH_API_KEY`.
 
-On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; grant **`all`** instead.
+> [!WARN] 
+> On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; grant **`all`** instead.
 
+> [!NOTE]
 > Immich deployment tutorial is at https://docs.immich.app/overview/quick-start
 
 ### Google Photos
 
 Requires OAuth 2.0 client with the `photoslibrary.appendonly` scope.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Photos Library API**, configure the OAuth consent screen, and create an OAuth 2.0 client of type **Desktop app**. While the consent screen is in **Testing** status (any non-approved app), only accounts added under **Test users** can sign in — add your own Google account there, or the sign-in fails with “Access blocked” / `access_denied`.
-2. In the UI, select **Google Photos** as the backend, paste the client ID and client secret, and press **Login with Google** — the browser opens Google's sign-in page (desktop-app OAuth flow with loopback redirect + PKCE) and the refresh token is stored automatically on success.
-3. CLI alternative: pass the client ID, secret and (optionally, from an [OAuth Playground](https://developers.google.com/oauthplayground) run) a refresh token via the flags, the `GOOGLE_PHOTOS_*` environment variables, or the `googlePhotos` config block.
+One-time setup in [Google Cloud Console](https://console.cloud.google.com/) (about 2 minutes, basic cloud infrastructure management knowledge is helpful):
+
+1. Create (or pick) a project.
+2. **APIs & Services → Libraries** → search **Google Photos Library API** → **Enable**.
+3. **APIs & Services → OAuth consent screen** → choose **External** → set an app name and your support email.
+4. On the same page, under **Test users**, click **Add users** and enter your own Google account — until Google verifies the app it stays in **Testing** status, and only test users can sign in (anyone else gets “Access blocked” / `access_denied`). Re-add the account after resetting the consent screen.
+5. **APIs & Services → Credentials → Create credentials → OAuth client ID** → application type **Desktop app** → copy the **client ID** and **client secret**.
+
+Then sign in from the app:
+
+1. In the UI, select **Google Photos** as the backend, paste the client ID and client secret, and press **Login with Google** — the browser opens Google's sign-in page (desktop-app OAuth flow with loopback redirect + PKCE) and the refresh token is stored automatically on success.
+2. CLI alternative: pass the client ID, secret and (optionally, from an [OAuth Playground](https://developers.google.com/oauthplayground) run) a refresh token via the flags, the `GOOGLE_PHOTOS_*` environment variables, or the `googlePhotos` config block.
 
 The app exchanges the refresh token for an access token automatically (cached in memory); identical bytes uploaded twice are deduplicated by Google.
 
