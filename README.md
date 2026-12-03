@@ -42,7 +42,7 @@ The app calls `POST /assets` and `POST /assets/bulk-upload-check` — both requi
 2. Grant it the **`asset.upload`** permission (and nothing else is needed).
 3. Copy the key (shown once) — pass it via `--api-key` or `IMMICH_API_KEY`.
 
-> [!WARN] 
+> [!IMPORTANT] 
 > On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; grant **`all`** instead.
 
 > [!NOTE]
