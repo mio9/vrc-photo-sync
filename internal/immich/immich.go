@@ -61,10 +61,7 @@ func (c *Client) BulkUploadCheck(files []images.ImageFile) (map[string]bool, err
 	const batchSize = 500
 
 	for start := 0; start < len(files); start += batchSize {
-		end := start + batchSize
-		if end > len(files) {
-			end = len(files)
-		}
+		end := min(start+batchSize, len(files))
 
 		req := checkRequest{Assets: make([]checkItem, 0, end-start)}
 		for _, f := range files[start:end] {
