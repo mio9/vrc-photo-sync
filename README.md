@@ -1,17 +1,22 @@
 # VRC Photo Sync
 
-A small Windows app that syncs VRChat photos into supported photo storage backend
-
-
+A thing that syncs VRChat photos into supported photo storage backend
 
 
 ## Usage
 
+Download distribution from release (later)
+
+### For normal person
 Double-click `vrcps.exe`  — or run it from the CLI. Supported image types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.heic`, `.heif`, `.bmp` (case-insensitive) (non png are added for convenient fallback purpose only).
+
+### For CLI gangs
+Download vrcps-cli.exe
 ```sh
-vrcps.exe               # UI: double-click, no arguments
-vrcps.exe --sync        # one-shot mass sync, then exit
-vrcps.exe --dry-run     # preview uploads without sending anything
+vrcps-cli.exe               # UI: double-click, no arguments
+vrcps-cli.exe --sync        # one-shot mass sync, then exit
+vrcps-cli.exe --dry-run     # preview uploads without sending anything
+vrcps-cli.exe 
 ```
 
 - **Watch mode (default)** — recursively watches the source directory and uploads each new image as it appears (hidden files and directories are skipped).
@@ -21,6 +26,29 @@ vrcps.exe --dry-run     # preview uploads without sending anything
 ### Supported Backends
 - [Immich](https://immich.app) - Self-hosted Google Photo alternative, all photo live on your own hardware.
 - [Google Photos](https://photos.google.com) - "the" google photo. 
+
+## Setup
+
+### Immich
+
+The app calls `POST /assets` and `POST /assets/bulk-upload-check` — both require the **`asset.upload`** permission.
+
+1. In the Immich web app, go to **Account Settings → API Keys** and create a key.
+2. Grant it the **`asset.upload`** permission (and nothing else is needed).
+3. Copy the key (shown once) — pass it via `--api-key` or `IMMICH_API_KEY`.
+
+On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; grant **`all`** instead.
+
+### Google Photos
+
+Requires OAuth 2.0 client with the `photoslibrary.appendonly` scope.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Photos Library API** and create an OAuth 2.0 client of type **Desktop app**.
+2. Generate a refresh token in the [OAuth Playground](https://developers.google.com/oauthplayground) with scope `https://www.googleapis.com/auth/photoslibrary.appendonly`.
+3. Store the client ID, secret and refresh token via the flags, the `GOOGLE_PHOTOS_*` environment variables, or the `googlePhotos` config block.
+
+The app exchanges the refresh token for an access token automatically (cached in memory); identical bytes uploaded twice are deduplicated by Google.
+
 
 ## Configuration
 
@@ -65,27 +93,6 @@ Optional JSON — every setting can live here instead of (or as a baseline for) 
 
 Precedence (most specific wins): `CLI flag > environment variable > config file > default`. A missing file is fine — the flags and environment variables still work.
 
-## Setup
-
-### Immich
-
-The app calls `POST /assets` and `POST /assets/bulk-upload-check` — both require the **`asset.upload`** permission.
-
-1. In the Immich web app, go to **Account Settings → API Keys** and create a key.
-2. Grant it the **`asset.upload`** permission (and nothing else is needed).
-3. Copy the key (shown once) — pass it via `--api-key` or `IMMICH_API_KEY`.
-
-On Immich servers older than v1.138.0 the `asset.upload` permission does not exist yet; grant **`all`** instead.
-
-### Google Photos
-
-Needs an OAuth 2.0 client with the `photoslibrary.appendonly` scope.
-
-1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Photos Library API** and create an OAuth 2.0 client of type **Desktop app**.
-2. Generate a refresh token in the [OAuth Playground](https://developers.google.com/oauthplayground) with scope `https://www.googleapis.com/auth/photoslibrary.appendonly`.
-3. Store the client ID, secret and refresh token via the flags, the `GOOGLE_PHOTOS_*` environment variables, or the `googlePhotos` config block.
-
-The app exchanges the refresh token for an access token automatically (cached in memory); identical bytes uploaded twice are deduplicated by Google.
 
 ## Development
 
@@ -99,3 +106,5 @@ go test ./...
 - Watch mode uses [`sgtdi/fswatcher/v2`](https://github.com/sgtdi/fswatcher) (recursive, 500ms cooldown); sync mode reuses the same path over a recursive scan. Files are checked with Immich by SHA1 (`bulk-upload-check`, batches of 500); Google Photos receives the same set (uploads → `mediaItems:batchCreate`, serial, 50 per call).
 - Windows binary: `./build.sh` (GUI-subsystem, no console on double-click; CLI re-allocates a console at startup to keep output and Ctrl+C) or `./build.sh cli` (console build, e.g. `vrcps-cli.exe`). Plain `go build` without the flag still works — UI mode hides the console at startup.
 - App is Windows-only (VRChat); builds cross-compile from any host.
+
+> This project is created for dogfooding purpose, and therefore has adapted extensive AI tooling, including but not limited to code quality check, automatic refactoring, feature research and prototyping, test writing, documentation, and other automation and housekeeping that otherwise requires lengthy hard labor.
