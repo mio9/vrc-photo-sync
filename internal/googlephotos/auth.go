@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -96,7 +97,11 @@ func Login(ctx context.Context, clientID, clientSecret string, openBrowser func(
 	var code string
 	select {
 	case <-ctx.Done():
-		return "", fmt.Errorf("oauth: sign-in timed out after %v (%w)", LoginTimeout, ctx.Err())
+		// Distinguish the 5-minute timeout from a user-initiated cancel.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("oauth: sign-in timed out after %v", LoginTimeout)
+		}
+		return "", fmt.Errorf("oauth: sign-in cancelled")
 	case cb := <-done:
 		if cb.err != nil {
 			return "", cb.err

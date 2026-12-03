@@ -38,6 +38,7 @@ type App struct {
 	concurrency    string
 	dryRun         bool
 	loggingIn      bool
+	loginCancel    context.CancelFunc
 	status         string
 	log            []string
 	syncRunning    bool
@@ -192,10 +193,18 @@ func (a *App) startLogin() {
 	}
 	a.setLoggingIn(true)
 	a.push("Opening Google sign-in in your browser…")
+	ctx, cancel := context.WithTimeout(context.Background(), googlephotos.LoginTimeout)
+	a.mu.Lock()
+	a.loginCancel = cancel
+	a.mu.Unlock()
 	go func() {
-		defer a.setLoggingIn(false)
-		ctx, cancel := context.WithTimeout(context.Background(), googlephotos.LoginTimeout)
-		defer cancel()
+		defer func() {
+			a.mu.Lock()
+			a.loginCancel = nil
+			a.mu.Unlock()
+			cancel()
+			a.setLoggingIn(false)
+		}()
 		token, err := googlephotos.Login(ctx, id, secret, openBrowser)
 		if err != nil {
 			a.push("Google sign-in failed: " + err.Error())
@@ -207,6 +216,17 @@ func (a *App) startLogin() {
 		a.push("Signed in with Google.")
 		a.saveSettings()
 	}()
+}
+
+// cancelLogin aborts a running browser sign-in so the user can retry
+// (e.g. after closing the browser tab without completing it).
+func (a *App) cancelLogin() {
+	a.mu.Lock()
+	c := a.loginCancel
+	a.mu.Unlock()
+	if c != nil {
+		c()
+	}
 }
 
 // openBrowser hands the consent URL to the user's default browser.
@@ -355,6 +375,20 @@ func configSection(s snapshot, a *App) gui.View {
 		if s.gpRefreshToken != "" {
 			signedIn = "Signed in"
 		}
+		loginRow := []gui.View{gui.Button(gui.ButtonCfg{
+			ID:       "gp-login",
+			Label:    loginLabel,
+			Disabled: s.loggingIn,
+			OnClick:  func(_ gui.EventCtx) { a.startLogin() },
+		})}
+		if s.loggingIn {
+			loginRow = append(loginRow, gui.Button(gui.ButtonCfg{
+				ID:      "gp-login-cancel",
+				Label:   "Cancel",
+				OnClick: func(_ gui.EventCtx) { a.cancelLogin() },
+			}))
+		}
+		loginRow = append(loginRow, gui.Label(signedIn, gui.CurrentTheme().TextStyleSecondary))
 		fields = append(fields,
 			gui.Input(gui.InputCfg{
 				ID:          "gp-client-id",
@@ -380,15 +414,7 @@ func configSection(s snapshot, a *App) gui.View {
 			gui.Row(gui.ContainerCfg{
 				Sizing:  gui.FillFit,
 				Spacing: gui.SpacingSmall,
-				Content: []gui.View{
-					gui.Button(gui.ButtonCfg{
-						ID:       "gp-login",
-						Label:    loginLabel,
-						Disabled: s.loggingIn,
-						OnClick:  func(_ gui.EventCtx) { a.startLogin() },
-					}),
-					gui.Label(signedIn, gui.CurrentTheme().TextStyleSecondary),
-				},
+				Content: loginRow,
 			}),
 		)
 	} else {

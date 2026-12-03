@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -88,6 +89,16 @@ func TestLoginNoRefreshToken(t *testing.T) {
 	_, err := Login(context.Background(), "cid", "secret", completeAuth(t, "", url.Values{"code": {"c"}}))
 	if err == nil {
 		t.Fatal("expected missing-refresh-token error")
+	}
+}
+
+func TestLoginCancelled(t *testing.T) {
+	stubGoogle(t, `{"refresh_token":"nope"}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // user pressed Cancel before the browser finished
+	_, err := Login(ctx, "cid", "secret", func(string) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("expected cancelled error, got %v", err)
 	}
 }
 
