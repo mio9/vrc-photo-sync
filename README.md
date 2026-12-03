@@ -113,6 +113,8 @@ Requires Go 1.27+. From the repository root:
 ./build.sh        # builds both: vrcps.exe (GUI, no console on double-click) and vrcps-cli.exe (console)
 ```
 
+`./build.sh` derives the version from the `vX.Y.Z` tag on HEAD (stripped of the `v`), or from the short commit hash when there is no matching tag. Plain `go build` prints `dev (<datetime>)` instead.
+
 Or with plain Go (cross-compiles from any host, since the app is Windows-only):
 
 ```sh
