@@ -1,4 +1,4 @@
-module mio9/vrc-screenshot-sync
+module mio9/vrc-photo-sync
 
 go 1.27.4
 

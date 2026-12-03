@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"mio9/vrc-screenshot-sync/internal/images"
+	"mio9/vrc-photo-sync/internal/images"
 )
 
 type Client struct {

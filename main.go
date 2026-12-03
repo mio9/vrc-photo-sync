@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
-	"mio9/vrc-screenshot-sync/internal/app"
-	"mio9/vrc-screenshot-sync/internal/config"
-	"mio9/vrc-screenshot-sync/internal/ui"
+	"mio9/vrc-photo-sync/internal/app"
+	"mio9/vrc-photo-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/ui"
 )
 
 func main() {

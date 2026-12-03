@@ -1,7 +1,7 @@
 package app
 
 import (
-	"mio9/vrc-screenshot-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/config"
 )
 
 // Run dispatches to watch or one-shot sync.

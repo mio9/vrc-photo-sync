@@ -21,7 +21,7 @@ func setup(t *testing.T) (tmp string) {
 
 func writeConfig(t *testing.T, tmp, json string) {
 	t.Helper()
-	dir := filepath.Join(tmp, "vrcss")
+	dir := filepath.Join(tmp, "vrc-photo-sync")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

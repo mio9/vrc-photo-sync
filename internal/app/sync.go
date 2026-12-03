@@ -5,9 +5,9 @@ import (
 	"os"
 	"sync"
 
-	"mio9/vrc-screenshot-sync/internal/config"
-	"mio9/vrc-screenshot-sync/internal/images"
-	"mio9/vrc-screenshot-sync/internal/immich"
+	"mio9/vrc-photo-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/images"
+	"mio9/vrc-photo-sync/internal/immich"
 )
 
 // Sync runs the one-shot mass sync: scan, check, upload missing, exit.

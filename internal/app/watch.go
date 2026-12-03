@@ -9,9 +9,9 @@ import (
 
 	"github.com/sgtdi/fswatcher/v2"
 
-	"mio9/vrc-screenshot-sync/internal/config"
-	"mio9/vrc-screenshot-sync/internal/images"
-	"mio9/vrc-screenshot-sync/internal/immich"
+	"mio9/vrc-photo-sync/internal/config"
+	"mio9/vrc-photo-sync/internal/images"
+	"mio9/vrc-photo-sync/internal/immich"
 )
 
 // Watch uploads new images as they appear until Ctrl+C.

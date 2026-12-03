@@ -50,13 +50,13 @@ func firstNonEmpty(flagSet bool, flagVal, envVal, fileVal string) string {
 	return fileVal
 }
 
-// ConfigPath returns the user config file (<user config dir>/vrcss/config.json).
+// ConfigPath returns the user config file (<user config dir>/vrc-photo-sync/config.json).
 func ConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "vrcss", "config.json"), nil
+	return filepath.Join(dir, "vrc-photo-sync", "config.json"), nil
 }
 
 func loadUserConfig(path string) (fileConfig, error) {
