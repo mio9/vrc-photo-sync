@@ -73,6 +73,12 @@ func handleWatchEvent(cfg config.Config, path string, onStatus func(string)) {
 	if err != nil || info.IsDir() {
 		return
 	}
+	// VRChat is still writing the photo when EventCreate fires, so hashing here
+	// would hash a half-written file and log it as uploaded.
+	if info, err = waitSettled(path); err != nil {
+		onStatus(fmt.Sprintf("warning: skipped %s: %v", path, err))
+		return
+	}
 	sum, err := images.SHA1File(path)
 	if err != nil {
 		onStatus(fmt.Sprintf("warning: skipped %s: %v", path, err))
@@ -109,6 +115,39 @@ func handleWatchEvent(cfg config.Config, path string, onStatus func(string)) {
 		}
 		onStatus(fmt.Sprintf("  uploaded: %s (Google Photos)", path))
 	}
+}
+
+// settleWait is the gap between two stats of a new file; settleTries caps how
+// long one photo may keep growing before the watcher gives up on it. A 4K
+// VRChat PNG takes a second or two to land, so the ceiling is generous.
+const (
+	settleWait  = 300 * time.Millisecond
+	settleTries = 200
+)
+
+// waitSettled returns the stat of path once its size and mtime stop changing.
+// It is the watcher's substitute for a write-complete event: on Windows only
+// EventCreate is delivered, and it fires before the data is on disk.
+func waitSettled(path string) (os.FileInfo, error) {
+	prev, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	for range settleTries {
+		time.Sleep(settleWait)
+		cur, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if cur.Size() == prev.Size() && cur.ModTime().Equal(prev.ModTime()) {
+			if cur.Size() == 0 {
+				return nil, fmt.Errorf("file is empty")
+			}
+			return cur, nil
+		}
+		prev = cur
+	}
+	return nil, fmt.Errorf("still growing after %v", settleTries*settleWait)
 }
 
 // InScope reports whether path lies inside the directory the sync is scoped to
