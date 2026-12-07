@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"mio9/vrc-photo-sync/internal/config"
@@ -18,8 +21,23 @@ func Sync(cfg config.Config) error {
 
 // SyncRun drives the mass sync; status lines go to onStatus.
 func SyncRun(cfg config.Config, onStatus func(string)) error {
-	onStatus(fmt.Sprintf("scanning %s ...", cfg.Source))
-	files, err := images.CollectImages(cfg.Source)
+	dir := cfg.ScanDir()
+	onStatus(fmt.Sprintf("scanning %s ...", dir))
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		if cfg.Subfolder != "" {
+			return fmt.Errorf("sub-folder %q does not exist under %s", cfg.Subfolder, cfg.Source)
+		}
+		onStatus(fmt.Sprintf("no %s folder under %s — nothing to sync", filepath.Base(dir), cfg.Source))
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("scanning %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("scanning %s: not a directory", dir)
+	}
+	files, err := images.CollectImages(dir)
 	if err != nil {
 		return err
 	}

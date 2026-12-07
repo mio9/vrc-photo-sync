@@ -7,11 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type Config struct {
 	Backend      string
 	Source       string
+	Subfolder    string // scan/watch only <Source>/<Subfolder>; "" = current month (see ScanDir)
+	WholeSource  bool   // scan the whole Source, ignoring Subfolder
 	InstanceURL  string
 	APIKey       string
 	Concurrency  int
@@ -45,6 +48,8 @@ type Flags struct {
 	GooglePhotosClientID     string
 	GooglePhotosClientSecret string
 	GooglePhotosRefreshToken string
+	Subfolder                string
+	WholeSource              bool
 	Given                    map[string]bool
 }
 
@@ -57,6 +62,8 @@ type fileConfig struct {
 	Concurrency int    `json:"concurrency"`
 	DryRun      *bool  `json:"dryRun"`
 	Sync        *bool  `json:"sync"`
+	Subfolder   string `json:"subfolder"`
+	WholeSource *bool  `json:"wholeSource"`
 
 	GooglePhotos fileGooglePhotos `json:"googlePhotos"`
 }
@@ -186,6 +193,19 @@ func Resolve(f Flags) (Config, error) {
 	} else if fc.Sync != nil {
 		syncMode = *fc.Sync
 	}
+	subfolder := firstNonEmpty(f.Given["subfolder"], strings.TrimSpace(f.Subfolder), "", strings.TrimSpace(fc.Subfolder))
+	wholeSource := false
+	if f.Given["whole-source"] {
+		wholeSource = f.WholeSource
+	} else if fc.WholeSource != nil {
+		wholeSource = *fc.WholeSource
+	}
+	if wholeSource {
+		if f.Given["subfolder"] && f.Subfolder != "" {
+			return Config{}, fmt.Errorf("--whole-source and --subfolder cannot be combined")
+		}
+		subfolder = ""
+	}
 
 	backend := ""
 	if f.Given["backend"] {
@@ -230,6 +250,8 @@ func Resolve(f Flags) (Config, error) {
 		Concurrency:  concurrency,
 		DryRun:       dryRun,
 		Sync:         syncMode,
+		Subfolder:    subfolder,
+		WholeSource:  wholeSource,
 		GooglePhotos: googlePhotos,
 	}, nil
 }
@@ -248,6 +270,9 @@ func Validate(cfg Config) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("source %q is not a directory", cfg.Source)
+	}
+	if cfg.Subfolder != "" && !IsSubfolderName(cfg.Subfolder) {
+		return fmt.Errorf("sub-folder %q must be a single folder name such as 2026-12 (no path separators, no ..)", cfg.Subfolder)
 	}
 	immichSet := cfg.InstanceURL != "" || cfg.APIKey != ""
 	switch cfg.Backend {
@@ -295,6 +320,30 @@ func LoadConfig(f Flags) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// MonthDir is the VRChat monthly photo folder name for the current date.
+func MonthDir() string { return time.Now().Format("2006-01") }
+
+// IsSubfolderName reports whether s is usable as a single folder name under Source.
+func IsSubfolderName(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	return !strings.ContainsAny(s, ` /\`) && s == filepath.Base(s)
+}
+
+// ScanDir is the directory a sync or watch is scoped to: the whole source when
+// WholeSource is set, the named Subfolder, or the current month by default.
+func (c Config) ScanDir() string {
+	switch {
+	case c.WholeSource:
+		return c.Source
+	case c.Subfolder != "":
+		return filepath.Join(c.Source, c.Subfolder)
+	default:
+		return filepath.Join(c.Source, MonthDir())
+	}
 }
 
 // NormalizeAPIURL appends /api if missing.

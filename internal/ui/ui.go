@@ -5,15 +5,16 @@ package ui
 import (
 	"context"
 	"fmt"
-	"os/exec"
-	"runtime"
-	"strconv"
-	"strings"
-	"sync"
-
 	"mio9/vrc-photo-sync/internal/app"
 	"mio9/vrc-photo-sync/internal/config"
 	"mio9/vrc-photo-sync/internal/googlephotos"
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
@@ -30,6 +31,8 @@ type App struct {
 	bootSource     string
 	backend        string
 	source         string
+	syncScope      string
+	syncOptions    []gui.SelectOption
 	instanceURL    string
 	apiKey         string
 	gpClientID     string
@@ -47,6 +50,8 @@ type App struct {
 type snapshot struct {
 	backend         string
 	source          string
+	syncScope       string
+	syncOptions     []gui.SelectOption
 	instanceURL     string
 	apiKey          string
 	gpClientID      string
@@ -81,6 +86,7 @@ func (a *App) snapshot() snapshot {
 	return snapshot{
 		backend: a.backend, source: a.source, instanceURL: a.instanceURL, apiKey: a.apiKey,
 		gpClientID: a.gpClientID, gpClientSecret: a.gpClientSecret, gpRefreshToken: a.gpRefreshToken,
+		syncScope: a.syncScope, syncOptions: a.syncOptions,
 		concurrencyText: a.concurrency, dryRun: a.dryRun,
 		loggingIn: a.loggingIn,
 		status:    a.status, log: log, syncRunning: a.syncRunning,
@@ -111,6 +117,7 @@ func (a *App) cfg() config.Config {
 		APIKey:       s.apiKey,
 		Concurrency:  n,
 		DryRun:       s.dryRun,
+		WholeSource:  true, // the watcher covers the whole source; a mass sync picks its scope in the modal
 		GooglePhotos: googlePhotos,
 	}
 }
@@ -133,16 +140,18 @@ func (a *App) push(msg string) {
 	}
 }
 
-func (a *App) setBackend(v string)        { a.mu.Lock(); a.backend = v; a.mu.Unlock() }
-func (a *App) setSource(v string)         { a.mu.Lock(); a.source = v; a.mu.Unlock() }
-func (a *App) setGPClientID(v string)     { a.mu.Lock(); a.gpClientID = v; a.mu.Unlock() }
-func (a *App) setGPClientSecret(v string) { a.mu.Lock(); a.gpClientSecret = v; a.mu.Unlock() }
-func (a *App) setLoggingIn(v bool)        { a.mu.Lock(); a.loggingIn = v; a.mu.Unlock() }
-func (a *App) setInstanceURL(v string)    { a.mu.Lock(); a.instanceURL = v; a.mu.Unlock() }
-func (a *App) setAPIKey(v string)         { a.mu.Lock(); a.apiKey = v; a.mu.Unlock() }
-func (a *App) setConcurrency(v string)    { a.mu.Lock(); a.concurrency = v; a.mu.Unlock() }
-func (a *App) setDryRun(v bool)           { a.mu.Lock(); a.dryRun = v; a.mu.Unlock() }
-func (a *App) toggleDryRun()              { a.setDryRun(!a.snapshot().dryRun) }
+func (a *App) setBackend(v string)                 { a.mu.Lock(); a.backend = v; a.mu.Unlock() }
+func (a *App) setSource(v string)                  { a.mu.Lock(); a.source = v; a.mu.Unlock() }
+func (a *App) setSyncScope(v string)               { a.mu.Lock(); a.syncScope = v; a.mu.Unlock() }
+func (a *App) setSyncOptions(v []gui.SelectOption) { a.mu.Lock(); a.syncOptions = v; a.mu.Unlock() }
+func (a *App) setGPClientID(v string)              { a.mu.Lock(); a.gpClientID = v; a.mu.Unlock() }
+func (a *App) setGPClientSecret(v string)          { a.mu.Lock(); a.gpClientSecret = v; a.mu.Unlock() }
+func (a *App) setLoggingIn(v bool)                 { a.mu.Lock(); a.loggingIn = v; a.mu.Unlock() }
+func (a *App) setInstanceURL(v string)             { a.mu.Lock(); a.instanceURL = v; a.mu.Unlock() }
+func (a *App) setAPIKey(v string)                  { a.mu.Lock(); a.apiKey = v; a.mu.Unlock() }
+func (a *App) setConcurrency(v string)             { a.mu.Lock(); a.concurrency = v; a.mu.Unlock() }
+func (a *App) setDryRun(v bool)                    { a.mu.Lock(); a.dryRun = v; a.mu.Unlock() }
+func (a *App) toggleDryRun()                       { a.setDryRun(!a.snapshot().dryRun) }
 
 func (a *App) runWatch(ctx context.Context) error {
 	return app.WatchEventLoop(ctx, func() config.Config { return a.cfg() }, a.push)
@@ -240,17 +249,155 @@ func openBrowser(url string) error {
 	return exec.Command("xdg-open", url).Start()
 }
 
-func (a *App) askFullSync(ctx gui.EventCtx) {
+// scopeAll is the dropdown value for a whole-source-directory sync — the only
+// scan that is not limited to one sub-folder.
+const scopeAll = "__all__"
+
+// openSyncModal shows the Full sync dialog: pick the sub-folder to scan, or
+// the whole source folder. Options are listed when the dialog opens, so a new
+// month appears without restarting.
+func (a *App) openSyncModal(ctx gui.EventCtx) {
+	src := strings.TrimSpace(a.snapshot().source)
+	opts, def := syncScopeOptions(src)
+	scope := a.snapshot().syncScope
+	if slices.IndexFunc(opts, func(o gui.SelectOption) bool { return o.Value == scope }) < 0 {
+		scope = def
+	}
+	a.setSyncOptions(opts)
+	a.setSyncScope(scope)
 	ctx.Window.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogConfirm,
-		Title:      "Full sync?",
-		Body:       "Upload every image not already in Immich? This scans the whole source folder and uploads missing images.",
-		OnOkYes:    func(_ *gui.Window) { a.startFullSync() },
-		OnCancelNo: func(_ *gui.Window) {},
+		DialogType: gui.DialogCustom,
+		Title:      "Full sync",
+		MinWidth:   gui.SomeF(380),
+		CustomView: func(*gui.Window) gui.View { return a.syncModalView(src) },
 	})
 }
 
-func (a *App) startFullSync() {
+// syncModalView builds the dialog body. It is rebuilt every frame, so it reads
+// live state instead of holding a frozen view.
+func (a *App) syncModalView(src string) gui.View {
+	s := a.snapshot()
+	body := []gui.View{
+		gui.Text(gui.TextCfg{Text: "Source: " + src, Mode: gui.TextModeWrap}),
+		gui.Select(gui.SelectCfg{
+			ID:       "sync-scope",
+			Label:    "Sub-folder",
+			Sizing:   gui.FillFit,
+			Options:  s.syncOptions,
+			Selected: []string{s.syncScope},
+			OnSelect: func(vals []string, _ gui.EventCtx) {
+				if len(vals) > 0 {
+					a.setSyncScope(vals[0])
+				}
+			},
+		}),
+	}
+	if s.syncScope == scopeAll {
+		body = append(body, gui.Text(gui.TextCfg{
+			Mode: gui.TextModeWrap,
+			Text: "This scans every sub-folder and uploads every image that is not in the backend yet. With many photos this can take a very long time.",
+		}))
+	}
+	body = append(body, gui.Row(gui.ContainerCfg{
+		Sizing:  gui.FillFit,
+		HAlign:  gui.HAlignEnd,
+		Spacing: gui.SpacingMedium,
+		Content: []gui.View{
+			gui.Button(gui.ButtonCfg{
+				ID:    "sync-cancel",
+				Label: "Cancel",
+				OnClick: func(ctx gui.EventCtx) {
+					ctx.Window.DialogDismiss()
+				},
+			}),
+			gui.Button(gui.ButtonCfg{
+				ID:      "sync-go",
+				Label:   "Sync",
+				Variant: gui.ButtonPrimary,
+				OnClick: func(ctx gui.EventCtx) {
+					scope := a.snapshot().syncScope
+					ctx.Window.DialogDismiss()
+					if scope == scopeAll {
+						a.askFullSync(ctx)
+						return
+					}
+					a.startSync(scope)
+				},
+			}),
+		},
+	}))
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingMedium, Content: body})
+}
+
+// syncScopeOptions lists the source's sub-folders for the dropdown and the
+// value to preselect: this month when it exists, else the newest folder,
+// else the whole source (the only choice left).
+func syncScopeOptions(source string) (opts []gui.SelectOption, def string) {
+	months, err := subfolders(source)
+	if err != nil {
+		months = nil
+	}
+	opts = make([]gui.SelectOption, 0, len(months)+1)
+	for _, m := range months {
+		opts = append(opts, gui.NewSelectOption(m, m))
+	}
+	// Whole source sits last so it is never the preselected option.
+	opts = append(opts, gui.NewSelectOption("Entire source folder (all sub-folders)", scopeAll))
+	def = scopeAll
+	switch month := config.MonthDir(); {
+	case slices.Contains(months, month):
+		def = month
+	case len(months) > 0:
+		def = months[0]
+	}
+	return opts, def
+}
+
+// subfolders returns the source's sub-folders, newest name first (month names
+// sort chronologically). Hidden folders are skipped, as images.CollectImages
+// skips them.
+func subfolders(source string) ([]string, error) {
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(b, a) })
+	return names, nil
+}
+
+// syncConfig is the config for one mass sync: scope is a sub-folder name or
+// scopeAll.
+func (a *App) syncConfig(scope string) config.Config {
+	cfg := a.cfg()
+	cfg.Subfolder, cfg.WholeSource = "", false
+	if scope == scopeAll {
+		cfg.WholeSource = true
+		return cfg
+	}
+	cfg.Subfolder = scope
+	return cfg
+}
+
+// askFullSync is the second gate on the one scan that is not sub-folder
+// scoped. Cancelling returns to the scope dialog rather than the main window.
+func (a *App) askFullSync(ctx gui.EventCtx) {
+	ctx.Window.Dialog(gui.DialogCfg{
+		DialogType: gui.DialogConfirm,
+		Title:      "Sync the entire source folder?",
+		Body:       "This scans every sub-folder of the source directory (all months) and uploads every image not already in the backend. If you have many photos this can take a very long time.",
+		OnOkYes:    func(_ *gui.Window) { a.startSync(scopeAll) },
+		OnCancelNo: func(_ *gui.Window) { a.openSyncModal(ctx) },
+	})
+}
+
+func (a *App) startSync(scope string) {
+	cfg := a.syncConfig(scope)
 	a.mu.Lock()
 	if a.syncRunning {
 		a.mu.Unlock()
@@ -258,17 +405,17 @@ func (a *App) startFullSync() {
 	}
 	a.syncRunning = true
 	a.mu.Unlock()
-	a.push("Full sync started — scanning the source folder…")
+	a.push("Sync started — scanning " + cfg.ScanDir() + "…")
 	go func() {
-		err := app.SyncRun(a.cfg(), a.push)
+		err := app.SyncRun(cfg, a.push)
 		a.mu.Lock()
 		a.syncRunning = false
 		a.mu.Unlock()
 		if err != nil {
-			a.push("Full sync failed: " + err.Error())
+			a.push("Sync failed: " + err.Error())
 			return
 		}
-		a.push("Full sync complete")
+		a.push("Sync complete")
 	}()
 }
 
@@ -467,9 +614,11 @@ func configSection(s snapshot, a *App) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		Sizing:  gui.FillFit,
 		Spacing: gui.SpacingSmall,
-		Content: append(fields, gui.LabeledToggle("dry-run", "Dry run — preview only, do not upload", s.dryRun, func(_ gui.EventCtx) {
-			a.toggleDryRun()
-		})),
+		Content: append(fields,
+			gui.LabeledToggle("dry-run", "Dry run — preview only, do not upload", s.dryRun, func(_ gui.EventCtx) {
+				a.toggleDryRun()
+			}),
+		),
 	})
 }
 
@@ -487,7 +636,7 @@ func buttonRow(s snapshot, a *App) gui.View {
 		syncBtn = gui.Button(gui.ButtonCfg{
 			ID:      "sync",
 			Label:   "Full sync",
-			OnClick: func(ctx gui.EventCtx) { a.askFullSync(ctx) },
+			OnClick: func(ctx gui.EventCtx) { a.openSyncModal(ctx) },
 		})
 	}
 	quit := gui.Button(gui.ButtonCfg{

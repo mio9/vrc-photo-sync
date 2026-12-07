@@ -26,6 +26,8 @@ func main() {
 	var (
 		backend        = flag.String("backend", "", "upload backend: immich or gphoto (default: immich if configured, else google photos)")
 		source         = flag.String("source", "", `directory to scan (default: Pictures\VRChat in the user profile)`)
+		subfolder      = flag.String("subfolder", "", "only sync this sub-folder of the source, e.g. 2026-12 (default: the current month)")
+		wholeSource    = flag.Bool("whole-source", false, "sync the entire source directory instead of a single sub-folder (overrides --subfolder)")
 		instanceURL    = flag.String("instance-url", "", "Immich instance URL, e.g. http://192.168.1.10:2283 (default: $IMMICH_URL, then the user config file)")
 		apiKey         = flag.String("api-key", "", "Immich API key (default: $IMMICH_API_KEY, then the user config file)")
 		concurrency    = flag.Int("concurrency", 0, "parallel uploads (default: 4)")
@@ -55,6 +57,8 @@ func main() {
 	t := config.Flags{
 		Backend:                  *backend,
 		Source:                   *source,
+		Subfolder:                *subfolder,
+		WholeSource:              *wholeSource,
 		InstanceURL:              *instanceURL,
 		APIKey:                   *apiKey,
 		Concurrency:              *concurrency,

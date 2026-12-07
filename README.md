@@ -15,7 +15,9 @@ Double-click `vrcps.exe`  — or run it from the CLI. Supported image types: `.p
 Download vrcps-cli.exe
 ```sh
 vrcps-cli.exe               # UI: double-click, no arguments
-vrcps-cli.exe --sync        # one-shot mass sync, then exit
+vrcps-cli.exe --sync                          # one-shot sync of this month's sub-folder, then exit
+vrcps-cli.exe --subfolder 2025-03 --sync      # sync one named month
+vrcps-cli.exe --whole-source --sync           # sync the ENTIRE source directory
 vrcps-cli.exe --dry-run     # preview uploads without sending anything
 vrcps-cli.exe --help        # More options, full help list
 vrcps-cli.exe --version     # Print version and exit
@@ -25,8 +27,9 @@ vrcps-cli.exe --version     # Print version and exit
 > `vrcps-cli.exe` can also be double-clicked, but an empty console window will show up (the CLI build keeps the console subsystem). For a clean double-click experience download and use `vrcps.exe`.
 
 - **Watch mode (default)** — recursively watches the source directory and uploads each new image as it appears (hidden files and directories are skipped).
-- **Sync mode (`--sync`)** — scans everything, drops images Immich already has (by SHA1 checksum), uploads the missing ones in parallel, then exits.
-- **UI mode** — a native [go-gui](https://github.com/go-gui-org/go-gui) window with the config, a live log, a one-shot full-sync button and quit; the watcher keeps running in the background.
+- **Sync mode (`--sync`)** — scans the sync scope, drops images Immich already has (by SHA1 checksum), uploads the missing ones in parallel, then exits.
+- **Sync scope (sub-folder)** — VRChat stores photos in `Pictures\VRChat\YYYY-MM`, one folder per month, so a scan is scoped to a single sub-folder by default: the current month, or whatever `--subfolder` / the `subfolder` config key names. Syncing the entire source directory is explicit opt-in — `--whole-source` on the CLI; in the UI the **Full sync** button opens a dialog with a sub-folder dropdown (this month preselected), and picking *Entire source folder (all sub-folders)* asks for a second confirmation since it can take a very long time with many photos.
+- **UI mode** — a native [go-gui](https://github.com/go-gui-org/go-gui) window with the config, a live log, a **Full sync** button that opens the sub-folder picker (whole-folder syncs confirm first) and quit; the watcher keeps running in the background over the whole source folder.
 
 ### Supported Backends
 - [Immich](https://immich.app) - Self-hosted Google Photo alternative, all photo live on your own hardware.
@@ -76,6 +79,8 @@ One destination is used per run: Immich or Google Photos. The backend is selecte
 | ------------------------------ | --------------------------- | ------------------ | ---------------------------------------------------- |
 | `--backend`                    | `BACKEND`                      | —                   | Which backend to use: `immich` or `gphoto`           |
 | `--source`                      | —                             | `~/Pictures/VRChat` | Directory to watch or scan (recursive)               |
+| `--subfolder`                   | —                             | current month       | Only sync this sub-folder of the source, e.g. `2026-12` |
+| `--whole-source`                | —                             | `false`             | Sync the entire source directory (overrides `--subfolder`) |
 | `--instance-url`                | `IMMICH_URL`                  | —                   | Immich instance URL, e.g. `http://192.168.1.10:2283` |
 | `--api-key`                     | `IMMICH_API_KEY`              | —                   | Immich API key                                       |
 | `--google-photos-client-id`     | `GOOGLE_PHOTOS_CLIENT_ID`     | —                   | Google Photos OAuth client ID                        |
@@ -98,6 +103,8 @@ This config reads first, then env, then CLI options
 {
   "backend": "immich",
   "source": "C:\\Users\\<user>\\Pictures\\VRChat",
+  "subfolder": "",
+  "wholeSource": false,
   "instanceUrl": "http://192.168.1.10:2283",
   "apiKey": "my-api-key",
   "concurrency": 4,

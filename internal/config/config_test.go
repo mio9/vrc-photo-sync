@@ -407,3 +407,54 @@ func TestUnknownBackend(t *testing.T) {
 		t.Errorf("error %q should mention unknown backend", err)
 	}
 }
+
+func TestSubfolderDefaultsToCurrentMonth(t *testing.T) {
+	setup(t)
+	cfg, err := Resolve(Flags{Given: map[string]bool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.ScanDir(), filepath.Join(cfg.Source, MonthDir()); got != want {
+		t.Errorf("ScanDir() = %q, want %q", got, want)
+	}
+}
+
+func TestSubfolderFlagAndWholeSource(t *testing.T) {
+	setup(t)
+	cfg, err := Resolve(Flags{Given: map[string]bool{"subfolder": true}, Subfolder: "2026-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.ScanDir(), filepath.Join(cfg.Source, "2026-01"); got != want {
+		t.Errorf("ScanDir() = %q, want %q", got, want)
+	}
+
+	cfg, err = Resolve(Flags{Given: map[string]bool{"whole-source": true}, WholeSource: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ScanDir() != cfg.Source {
+		t.Errorf("ScanDir() = %q, want whole source %q", cfg.ScanDir(), cfg.Source)
+	}
+
+	if _, err := Resolve(Flags{Given: map[string]bool{"subfolder": true, "whole-source": true}, Subfolder: "2026-01", WholeSource: true}); err == nil {
+		t.Error("want error when --whole-source is combined with --subfolder")
+	}
+}
+
+func TestSubfolderMustBeASingleFolderName(t *testing.T) {
+	tmp := setup(t)
+	src := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"a/b", `a\b`, "..", "."} {
+		cfg, err := Resolve(Flags{Given: map[string]bool{"source": true, "subfolder": true}, Source: src, Subfolder: bad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "sub-folder") {
+			t.Errorf("subfolder %q: want a sub-folder error, got %v", bad, err)
+		}
+	}
+}
