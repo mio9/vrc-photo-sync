@@ -59,7 +59,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 	}
 
 	var toUpload []images.ImageFile
-	var failures []FileError
+	var failures []images.Failure
 
 	if cfg.Backend == config.BackendImmich {
 		client := immich.NewClient(cfg.InstanceURL, cfg.APIKey)
@@ -94,7 +94,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 		gp := googlephotos.NewClient(cfg.GooglePhotos.ClientID, cfg.GooglePhotos.ClientSecret, cfg.GooglePhotos.RefreshToken)
 		gpFailures := gp.UploadBatch(context.Background(), toUpload, cfg.Concurrency)
 		for _, f := range gpFailures {
-			failures = append(failures, FileError{f.Path, f.Err})
+			failures = append(failures, images.Failure{Path: f.Path, Err: f.Err})
 		}
 		onStatus(fmt.Sprintf("Google Photos: uploaded %d, %d failed", len(toUpload)-len(gpFailures), len(gpFailures)))
 	}
@@ -108,18 +108,12 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 	return nil
 }
 
-// FileError is one failed upload.
-type FileError struct {
-	Path string
-	Err  error
-}
-
-// SyncFiles uploads with at most concurrency in flight; returns one FileError per failure.
-func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int) []FileError {
+// SyncFiles uploads with at most concurrency in flight; returns one images.Failure per failure.
+func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int) []images.Failure {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var failures []FileError
+	var failures []images.Failure
 	done := 0
 
 	for _, f := range files {
@@ -134,7 +128,7 @@ func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int)
 			defer mu.Unlock()
 			done++
 			if err != nil {
-				failures = append(failures, FileError{f.Path, err})
+				failures = append(failures, images.Failure{Path: f.Path, Err: err})
 			}
 			progress := done
 			if progress%200 == 0 {

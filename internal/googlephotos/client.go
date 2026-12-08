@@ -50,12 +50,6 @@ func NewClient(clientID, clientSecret, refreshToken string) *Client {
 	}
 }
 
-// Failure is one failed file's upload.
-type Failure struct {
-	Path string
-	Err  error
-}
-
 // itemRef pairs an uploaded token with the file it came from.
 type itemRef struct {
 	path     string
@@ -79,7 +73,7 @@ func (c *Client) Upload(ctx context.Context, f images.ImageFile) error {
 // UploadBatch uploads files, bytes in parallel (bounded by concurrency),
 // then batchCreates in serial batches of up to 50 (the API allows only
 // serial batchCreate calls per user).
-func (c *Client) UploadBatch(ctx context.Context, files []images.ImageFile, concurrency int) []Failure {
+func (c *Client) UploadBatch(ctx context.Context, files []images.ImageFile, concurrency int) []images.Failure {
 	type outcome struct {
 		i        int
 		token    string
@@ -109,10 +103,10 @@ func (c *Client) UploadBatch(ctx context.Context, files []images.ImageFile, conc
 	}
 
 	var refs []itemRef
-	var failures []Failure
+	var failures []images.Failure
 	for i, r := range ordered {
 		if r.err != nil {
-			failures = append(failures, Failure{files[i].Path, r.err})
+			failures = append(failures, images.Failure{Path: files[i].Path, Err: r.err})
 			continue
 		}
 		refs = append(refs, itemRef{files[i].Path, r.fileName, r.token})
@@ -146,7 +140,7 @@ type batchCreateResponse struct {
 	} `json:"newMediaItemResults"`
 }
 
-func (c *Client) batchCreate(ctx context.Context, refs []itemRef) []Failure {
+func (c *Client) batchCreate(ctx context.Context, refs []itemRef) []images.Failure {
 	items := make([]newMediaItem, 0, len(refs))
 	for _, r := range refs {
 		var m newMediaItem
@@ -156,27 +150,27 @@ func (c *Client) batchCreate(ctx context.Context, refs []itemRef) []Failure {
 	}
 	body, err := json.Marshal(map[string]any{"newMediaItems": items})
 	if err != nil {
-		return []Failure{{Path: refs[0].path, Err: err}}
+		return []images.Failure{{Path: refs[0].path, Err: err}}
 	}
 
 	resp, err := c.postJSON(ctx, BatchCreateURL, body)
 	if err != nil {
-		return []Failure{{Path: refs[0].path, Err: err}}
+		return []images.Failure{{Path: refs[0].path, Err: err}}
 	}
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return []Failure{{Path: refs[0].path, Err: err}}
+		return []images.Failure{{Path: refs[0].path, Err: err}}
 	}
 	// 200 = all created; 207 = partial success. Anything else is a hard failure.
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusMultiStatus {
-		return []Failure{{Path: refs[0].path, Err: fmt.Errorf("batchCreate: %s (%s)", resp.Status, strings.TrimSpace(string(respBody)))}}
+		return []images.Failure{{Path: refs[0].path, Err: fmt.Errorf("batchCreate: %s (%s)", resp.Status, strings.TrimSpace(string(respBody)))}}
 	}
 	var parsed batchCreateResponse
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return []Failure{{Path: refs[0].path, Err: fmt.Errorf("batchCreate: cannot parse response: %w", err)}}
+		return []images.Failure{{Path: refs[0].path, Err: fmt.Errorf("batchCreate: cannot parse response: %w", err)}}
 	}
-	failures := []Failure{}
+	failures := []images.Failure{}
 	for i, r := range parsed.Results {
 		if i >= len(refs) {
 			break
@@ -186,7 +180,7 @@ func (c *Client) batchCreate(ctx context.Context, refs []itemRef) []Failure {
 			if msg == "" {
 				msg = "no media item returned"
 			}
-			failures = append(failures, Failure{Path: refs[i].path, Err: fmt.Errorf("batchCreate: %s", msg)})
+			failures = append(failures, images.Failure{Path: refs[i].path, Err: fmt.Errorf("batchCreate: %s", msg)})
 		}
 	}
 	return failures

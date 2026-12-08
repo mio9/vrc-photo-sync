@@ -30,10 +30,11 @@ const (
 )
 
 // GooglePhotosConfig is the Google Photos destination; nil = disabled.
+// GooglePhotosConfig is the Google Photos destination; nil = disabled.
 type GooglePhotosConfig struct {
-	ClientID     string
-	ClientSecret string
-	RefreshToken string
+	ClientID     string `json:"clientId"`
+	ClientSecret string `json:"clientSecret"`
+	RefreshToken string `json:"refreshToken"`
 }
 
 // Flags carries the raw flag values; Given is populated from flag.Visit.
@@ -65,15 +66,7 @@ type fileConfig struct {
 	Subfolder   string `json:"subfolder"`
 	WholeSource *bool  `json:"wholeSource"`
 
-	GooglePhotos fileGooglePhotos `json:"googlePhotos"`
-}
-
-// fileGooglePhotos is the on-disk shape; plain strings distinguish
-// absent from present by being empty.
-type fileGooglePhotos struct {
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	RefreshToken string `json:"refreshToken"`
+	GooglePhotos GooglePhotosConfig `json:"googlePhotos"`
 }
 
 // firstNonEmpty: flag > env > file.
@@ -131,11 +124,7 @@ func SetEdit(path, backend, source, instanceURL, apiKey string, googlePhotos *Go
 	cfg["concurrency"] = concurrency
 	cfg["dryRun"] = dryRun
 	if googlePhotos != nil {
-		cfg["googlePhotos"] = map[string]string{
-			"clientId":     googlePhotos.ClientID,
-			"clientSecret": googlePhotos.ClientSecret,
-			"refreshToken": googlePhotos.RefreshToken,
-		}
+		cfg["googlePhotos"] = googlePhotos
 	} else {
 		delete(cfg, "googlePhotos")
 	}

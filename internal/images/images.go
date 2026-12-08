@@ -19,6 +19,12 @@ type ImageFile struct {
 	Checksum string // sha1, hex encoding
 }
 
+// Failure is one failed file's upload.
+type Failure struct {
+	Path string
+	Err  error
+}
+
 var imageExtensions = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".webp": true,
 	".gif": true, ".heic": true, ".heif": true, ".bmp": true,
