@@ -151,6 +151,7 @@ func (a *App) setInstanceURL(v string)             { a.mu.Lock(); a.instanceURL 
 func (a *App) setAPIKey(v string)                  { a.mu.Lock(); a.apiKey = v; a.mu.Unlock() }
 func (a *App) setConcurrency(v string)             { a.mu.Lock(); a.concurrency = v; a.mu.Unlock() }
 func (a *App) setDryRun(v bool)                    { a.mu.Lock(); a.dryRun = v; a.mu.Unlock() }
+func (a *App) setWindow(w *gui.Window)             { a.mu.Lock(); a.window = w; a.mu.Unlock() }
 func (a *App) toggleDryRun()                       { a.setDryRun(!a.snapshot().dryRun) }
 
 func (a *App) runWatch(ctx context.Context) error {
@@ -425,7 +426,7 @@ func (a *App) quit(ctx gui.EventCtx) {
 
 // Run takes the already-resolved config. startupErr, when non-nil, is
 // surfaced in the window instead of aborting the launch.
-func Run(cfg config.Config, startupErr error, version string) error {
+func Run(cfg config.Config, startupErr error, version string, iconPNG []byte) error {
 	backendName := cfg.Backend
 	if backendName == "" {
 		backendName = config.BackendImmich
@@ -449,9 +450,16 @@ func Run(cfg config.Config, startupErr error, version string) error {
 		app.gpClientSecret = gp.ClientSecret
 		app.gpRefreshToken = gp.RefreshToken
 	}
-	w := gui.SimpleWindow("VRC Photo Sync", 420, 680, app, func(w *gui.Window) {
-		app.window = w
-		w.SetView(app.view)
+	w := gui.NewWindow(gui.WindowCfg{
+		Title:   "VRC Photo Sync",
+		Width:   420,
+		Height:  680,
+		State:   app,
+		IconPNG: iconPNG,
+		OnInit: func(w *gui.Window) {
+			app.setWindow(w)
+			w.SetView(app.view)
+		},
 	})
 	if startupErr != nil {
 		app.push("Configuration incomplete: " + startupErr.Error() + " — edit the fields below and save")
