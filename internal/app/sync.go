@@ -37,7 +37,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 	if !info.IsDir() {
 		return fmt.Errorf("scanning %s: not a directory", dir)
 	}
-	files, err := images.CollectImages(dir)
+	files, err := images.CollectImages(dir, onStatus)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 			return nil
 		}
 
-		failures = SyncFiles(client, toUpload, cfg.Concurrency)
+		failures = SyncFiles(client, toUpload, cfg.Concurrency, onStatus)
 		onStatus(fmt.Sprintf("Immich: uploaded %d, %d failed", len(toUpload)-len(failures), len(failures)))
 	} else {
 		toUpload = files
@@ -109,7 +109,7 @@ func SyncRun(cfg config.Config, onStatus func(string)) error {
 }
 
 // SyncFiles uploads with at most concurrency in flight; returns one images.Failure per failure.
-func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int) []images.Failure {
+func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int, onStatus func(string)) []images.Failure {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -132,7 +132,7 @@ func SyncFiles(client *immich.Client, files []images.ImageFile, concurrency int)
 			}
 			progress := done
 			if progress%200 == 0 {
-				fmt.Printf("  ... %d/%d\n", progress, len(files))
+				onStatus(fmt.Sprintf("  ... %d/%d", progress, len(files)))
 			}
 		}(f)
 	}

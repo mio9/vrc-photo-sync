@@ -35,7 +35,8 @@ func IsImage(path string) bool {
 }
 
 // CollectImages walks dir, returning every image file with its sha1 checksum.
-func CollectImages(dir string) ([]ImageFile, error) {
+// Unreadable files are reported to onStatus; skipped if onStatus is nil.
+func CollectImages(dir string, onStatus func(string)) ([]ImageFile, error) {
 	var files []ImageFile
 	var problems []error
 
@@ -71,10 +72,10 @@ func CollectImages(dir string) ([]ImageFile, error) {
 		return nil, err
 	}
 
-	if len(problems) > 0 {
-		fmt.Fprintf(os.Stderr, "warning: skipped %d file(s) that could not be read\n", len(problems))
+	if len(problems) > 0 && onStatus != nil {
+		onStatus(fmt.Sprintf("warning: skipped %d file(s) that could not be read", len(problems)))
 		for _, p := range problems {
-			fmt.Fprintf(os.Stderr, "  %v\n", p)
+			onStatus("  " + p.Error())
 		}
 	}
 	return files, nil
